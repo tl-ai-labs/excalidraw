@@ -375,4 +375,91 @@ describe("getArrowheadPoints()", () => {
       pointDistance(pointFrom(tipX, tipY), pointFrom(backX, backY)),
     ).toBeCloseTo(lastSegmentLength);
   });
+
+  it("scales arrowhead points and element bounds with arrowheadSize", () => {
+    const makeArrow = (
+      arrowheadSize?: ExcalidrawLinearElement["arrowheadSize"],
+    ) =>
+      API.createElement({
+        type: "arrow",
+        points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(200, 0)],
+        endArrowhead: "arrow",
+        arrowheadSize,
+        roughness: 0,
+      });
+
+    const smallArrow = makeArrow("small");
+    const defaultArrow = makeArrow(undefined);
+    const mediumArrow = makeArrow("medium");
+    const largeArrow = makeArrow("large");
+
+    expect(getArrowheadSize("arrow", "small")).toBeLessThan(
+      getArrowheadSize("arrow"),
+    );
+    expect(getArrowheadSize("arrow", "medium")).toBe(getArrowheadSize("arrow"));
+    expect(getArrowheadSize("arrow", "large")).toBeGreaterThan(
+      getArrowheadSize("arrow"),
+    );
+
+    const getWingLength = (arrow: ExcalidrawLinearElement) => {
+      const [tipX, tipY, x1, y1] = getArrowheadPoints(
+        arrow,
+        ShapeCache.generateElementShape(arrow, null),
+        "end",
+        "arrow",
+      )!;
+      return pointDistance(pointFrom(tipX, tipY), pointFrom(x1, y1));
+    };
+
+    expect(getWingLength(smallArrow)).toBeCloseTo(
+      getArrowheadSize("arrow", "small"),
+    );
+    expect(getWingLength(defaultArrow)).toBeCloseTo(getWingLength(mediumArrow));
+    expect(getWingLength(largeArrow)).toBeCloseTo(
+      getArrowheadSize("arrow", "large"),
+    );
+
+    const getHeight = (arrow: ExcalidrawLinearElement) => {
+      const [, y1, , y2] = getElementBounds(arrow, arrayToMap([arrow]));
+      return y2 - y1;
+    };
+
+    expect(getHeight(smallArrow)).toBeGreaterThan(0);
+    expect(getHeight(smallArrow)).toBeLessThan(getHeight(defaultArrow));
+    expect(getHeight(defaultArrow)).toBeCloseTo(getHeight(mediumArrow));
+    expect(getHeight(largeArrow)).toBeGreaterThan(getHeight(defaultArrow));
+  });
+
+  it("keeps short-segment fitting consistent with arrowheadSize", () => {
+    const makeShortArrow = (
+      arrowheadSize?: ExcalidrawLinearElement["arrowheadSize"],
+    ) =>
+      API.createElement({
+        type: "arrow",
+        points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(16, 0)],
+        endArrowhead: "triangle",
+        arrowheadSize,
+        roughness: 0,
+      });
+
+    const smallArrow = makeShortArrow("small");
+    const largeArrow = makeShortArrow("large");
+
+    const getHeadLength = (arrow: ExcalidrawLinearElement) => {
+      const [tipX, tipY, x1, y1, x2, y2] = getArrowheadPoints(
+        arrow,
+        ShapeCache.generateElementShape(arrow, null),
+        "end",
+        "triangle",
+      )!;
+      return pointDistance(
+        pointFrom(tipX, tipY),
+        pointFrom((x1 + x2) / 2, (y1 + y2) / 2),
+      );
+    };
+
+    // On a 16px single segment, length * 0.5 = 8px caps both small (9px) and large (22.5px)
+    expect(getHeadLength(smallArrow)).toBeLessThanOrEqual(8);
+    expect(getHeadLength(largeArrow)).toBeLessThanOrEqual(8);
+  });
 });

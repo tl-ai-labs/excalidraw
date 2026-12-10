@@ -48,6 +48,7 @@ import type {
 
 import { getCreatePath, getRenderEnvironment } from "./renderEnvironment";
 
+import { getArrowheadSizeScale } from "./arrowheads";
 import { getElementAbsoluteCoords, getElementBounds } from "./bounds";
 import { getUncroppedImageElement } from "./cropElement";
 import { LinearElementEditor } from "./linearElementEditor";
@@ -110,8 +111,9 @@ const getCanvasPadding = (element: ExcalidrawElement) => {
     case "text":
       return element.fontSize / 2;
     case "arrow":
-      if (element.endArrowhead || element.endArrowhead) {
-        return 40;
+    case "line":
+      if (element.startArrowhead || element.endArrowhead) {
+        return Math.ceil(40 * getArrowheadSizeScale(element.arrowheadSize));
       }
       return 20;
     default:

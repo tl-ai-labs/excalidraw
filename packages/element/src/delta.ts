@@ -42,6 +42,7 @@ import {
   bindingProperties,
   updateBoundElements,
 } from "./binding";
+import { getArrowheadSizeScale } from "./arrowheads";
 import { LinearElementEditor } from "./linearElementEditor";
 import { mutateElement, newElementWith } from "./mutateElement";
 import { getBoundTextElementId, redrawTextBoundingBox } from "./textElement";
@@ -1877,6 +1878,15 @@ export class ElementsDelta implements DeltaContainer<SceneElementsMap> {
           return !isShallowEqual(
             visibleBindings(before, previousElements),
             visibleBindings(after, nextElements),
+          );
+        case "arrowheadSize":
+          return (
+            getArrowheadSizeScale(
+              (before as ExcalidrawLinearElement).arrowheadSize,
+            ) !==
+            getArrowheadSizeScale(
+              (after as ExcalidrawLinearElement).arrowheadSize,
+            )
           );
         default:
           return true;

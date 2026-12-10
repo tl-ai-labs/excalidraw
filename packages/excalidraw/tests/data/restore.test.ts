@@ -756,6 +756,32 @@ describe("restoreElements", () => {
     expect(restoredArrow.endArrowhead).toBe("arrow");
   });
 
+  it("preserves valid arrowheadSize and leaves old arrows without it unchanged", () => {
+    const legacyArrow = API.createElement({
+      type: "arrow",
+      endArrowhead: "arrow",
+    });
+    const smallArrow = API.createElement({
+      type: "arrow",
+      endArrowhead: "arrow",
+      arrowheadSize: "small",
+    });
+    const invalidArrow = {
+      ...API.createElement({ type: "arrow", endArrowhead: "arrow" }),
+      arrowheadSize: "huge" as any,
+    };
+
+    const [restoredLegacy, restoredSmall, restoredInvalid] =
+      restore.restoreElements(
+        [legacyArrow, smallArrow, invalidArrow],
+        null,
+      ) as ExcalidrawLinearElement[];
+
+    expect("arrowheadSize" in restoredLegacy).toBe(false);
+    expect(restoredSmall.arrowheadSize).toBe("small");
+    expect("arrowheadSize" in restoredInvalid).toBe(false);
+  });
+
   it("when element.points of a line element is not an array", () => {
     const lineElement: any = API.createElement({
       type: "line",
