@@ -408,6 +408,12 @@ export {
   hashElementsVersion,
   hashString,
   getNonDeletedElements,
+  DEFAULT_PAGE_ID,
+  DEFAULT_PAGE_NAME,
+  createDefaultPage,
+  getElementPageId,
+  isElementOnPage,
+  filterElementsByPage,
 } from "@excalidraw/element";
 
 export { getTextFromElements } from "@excalidraw/element";
@@ -419,6 +425,7 @@ export {
   restoreElement,
   restoreElements,
   restoreLibraryItems,
+  restorePages,
 } from "./data/restore";
 
 export { reconcileElements } from "./data/reconcile";

@@ -11,6 +11,7 @@ import { getSceneVersion } from "@excalidraw/element";
 import type { RemoteExcalidrawElement } from "@excalidraw/excalidraw/data/reconcile";
 import type {
   ExcalidrawElement,
+  ExcalidrawPage,
   FileId,
   OrderedExcalidrawElement,
 } from "@excalidraw/element/types";
@@ -92,18 +93,29 @@ type FirebaseStoredScene = {
 const encryptElements = async (
   key: string,
   elements: readonly ExcalidrawElement[],
+  pages?: readonly ExcalidrawPage[],
 ): Promise<{ ciphertext: ArrayBuffer; iv: Uint8Array }> => {
-  const json = JSON.stringify(elements);
+  const payload =
+    pages && pages.length > 0
+      ? {
+          elements,
+          pages: pages.map(({ id, name }) => ({ id, name })),
+        }
+      : elements;
+  const json = JSON.stringify(payload);
   const encoded = new TextEncoder().encode(json);
   const { encryptedBuffer, iv } = await encryptData(key, encoded);
 
   return { ciphertext: encryptedBuffer, iv };
 };
 
-const decryptElements = async (
+const decryptScenePayload = async (
   data: FirebaseStoredScene,
   roomKey: string,
-): Promise<readonly ExcalidrawElement[]> => {
+): Promise<{
+  elements: readonly ExcalidrawElement[];
+  pages?: readonly Pick<ExcalidrawPage, "id" | "name">[];
+}> => {
   const ciphertext = data.ciphertext.toUint8Array() as Uint8Array<ArrayBuffer>;
   const iv = data.iv.toUint8Array() as Uint8Array<ArrayBuffer>;
 
@@ -111,7 +123,14 @@ const decryptElements = async (
   const decodedData = new TextDecoder("utf-8").decode(
     new Uint8Array(decrypted),
   );
-  return JSON.parse(decodedData);
+  const parsed = JSON.parse(decodedData);
+  if (Array.isArray(parsed)) {
+    return { elements: parsed };
+  }
+  return {
+    elements: Array.isArray(parsed?.elements) ? parsed.elements : [],
+    pages: Array.isArray(parsed?.pages) ? parsed.pages : undefined,
+  };
 };
 
 class FirebaseSceneVersionCache {
@@ -176,9 +195,10 @@ export const saveFilesToFirebase = async ({
 const createFirebaseSceneDocument = async (
   elements: readonly SyncableExcalidrawElement[],
   roomKey: string,
+  pages?: readonly ExcalidrawPage[],
 ) => {
   const sceneVersion = getSceneVersion(elements);
-  const { ciphertext, iv } = await encryptElements(roomKey, elements);
+  const { ciphertext, iv } = await encryptElements(roomKey, elements, pages);
   const { Bytes } = await _loadFirestore();
   return {
     sceneVersion,
@@ -210,7 +230,11 @@ export const saveToFirebase = async (
     const snapshot = await transaction.get(docRef);
 
     if (!snapshot.exists()) {
-      const storedScene = await createFirebaseSceneDocument(elements, roomKey);
+      const storedScene = await createFirebaseSceneDocument(
+        elements,
+        roomKey,
+        appState.pages,
+      );
 
       transaction.set(docRef, storedScene);
 
@@ -218,8 +242,9 @@ export const saveToFirebase = async (
     }
 
     const prevStoredScene = snapshot.data() as FirebaseStoredScene;
+    const prevDecrypted = await decryptScenePayload(prevStoredScene, roomKey);
     const prevStoredElements = getSyncableElements(
-      restoreElements(await decryptElements(prevStoredScene, roomKey), null),
+      restoreElements(prevDecrypted.elements, null),
     );
     const reconciledElements = getSyncableElements(
       reconcileElements(
@@ -232,6 +257,7 @@ export const saveToFirebase = async (
     const storedScene = await createFirebaseSceneDocument(
       reconciledElements,
       roomKey,
+      appState.pages?.length ? appState.pages : prevDecrypted.pages,
     );
 
     transaction.update(docRef, storedScene);
@@ -240,8 +266,9 @@ export const saveToFirebase = async (
     return storedScene;
   });
 
+  const storedDecrypted = await decryptScenePayload(storedScene, roomKey);
   const storedElements = getSyncableElements(
-    restoreElements(await decryptElements(storedScene, roomKey), null),
+    restoreElements(storedDecrypted.elements, null),
   );
 
   FirebaseSceneVersionCache.set(socket, storedElements);
@@ -253,7 +280,10 @@ export const loadFromFirebase = async (
   roomId: string,
   roomKey: string,
   socket: Socket | null,
-): Promise<readonly SyncableExcalidrawElement[] | null> => {
+): Promise<{
+  elements: readonly SyncableExcalidrawElement[];
+  pages?: readonly Pick<ExcalidrawPage, "id" | "name">[];
+} | null> => {
   const { firestore, doc, getDoc } = await _loadFirestore();
   const docRef = doc(firestore, "scenes", roomId);
   const docSnap = await getDoc(docRef);
@@ -261,8 +291,9 @@ export const loadFromFirebase = async (
     return null;
   }
   const storedScene = docSnap.data() as FirebaseStoredScene;
+  const decrypted = await decryptScenePayload(storedScene, roomKey);
   const elements = getSyncableElements(
-    restoreElements(await decryptElements(storedScene, roomKey), null, {
+    restoreElements(decrypted.elements, null, {
       deleteInvisibleElements: true,
     }),
   );
@@ -271,7 +302,7 @@ export const loadFromFirebase = async (
     FirebaseSceneVersionCache.set(socket, elements);
   }
 
-  return elements;
+  return { elements, pages: decrypted.pages };
 };
 
 export const loadFilesFromFirebase = async (

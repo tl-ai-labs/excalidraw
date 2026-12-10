@@ -55,6 +55,29 @@ export const serializeAsJSON = (
   files: BinaryFiles,
   type: "local" | "database",
 ): string => {
+  const appStateWithSyncedPageViewport: Partial<AppState> =
+    appState.pages && appState.activePageId
+      ? {
+          ...appState,
+          pages: appState.pages.map((page) =>
+            page.id === appState.activePageId
+              ? {
+                  ...page,
+                  ...(appState.scrollX !== undefined
+                    ? { scrollX: appState.scrollX }
+                    : {}),
+                  ...(appState.scrollY !== undefined
+                    ? { scrollY: appState.scrollY }
+                    : {}),
+                  ...(appState.zoom !== undefined
+                    ? { zoom: appState.zoom }
+                    : {}),
+                }
+              : page,
+          ),
+        }
+      : appState;
+
   const data: ExportedDataState = {
     type: EXPORT_DATA_TYPES.excalidraw,
     version: VERSIONS.excalidraw,
@@ -62,8 +85,8 @@ export const serializeAsJSON = (
     elements,
     appState:
       type === "local"
-        ? cleanAppStateForExport(appState)
-        : clearAppStateForDatabase(appState),
+        ? cleanAppStateForExport(appStateWithSyncedPageViewport)
+        : clearAppStateForDatabase(appStateWithSyncedPageViewport),
     files:
       type === "local"
         ? filterOutDeletedFiles(elements, files)

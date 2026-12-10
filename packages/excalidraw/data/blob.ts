@@ -7,6 +7,7 @@ import {
   isPromiseLike,
 } from "@excalidraw/common";
 
+import { DEFAULT_PAGE_ID, filterElementsByPage } from "@excalidraw/element";
 import { getRenderEnvironment } from "@excalidraw/element/renderEnvironment";
 
 import type { ValueOf } from "@excalidraw/common/utility-types";
@@ -25,6 +26,7 @@ import {
   restoreAppState,
   restoreElements,
   restoreLibraryItems,
+  restorePages,
 } from "./restore";
 
 import type { AppState, DataURL, LibraryItem } from "../types";
@@ -164,6 +166,26 @@ export const loadSceneOrLibraryFromBlob = async (
         repairBindings: true,
         deleteInvisibleElements: true,
       });
+      const exportedAppState = cleanAppStateForExport(data.appState || {});
+      const pages = restorePages(exportedAppState.pages);
+      const activePageId =
+        typeof exportedAppState.activePageId === "string" &&
+        pages.some((p) => p.id === exportedAppState.activePageId)
+          ? exportedAppState.activePageId
+          : pages[0].id;
+      const activePage = pages.find((p) => p.id === activePageId)!;
+      const defaultPageId = pages.some((p) => p.id === DEFAULT_PAGE_ID)
+        ? DEFAULT_PAGE_ID
+        : pages[0].id;
+      const activePageElements = filterElementsByPage(
+        elements,
+        activePageId,
+        defaultPageId,
+      );
+      const hasSavedViewport =
+        activePage.scrollX !== undefined ||
+        activePage.scrollY !== undefined ||
+        activePage.zoom !== undefined;
       return {
         type: MIME_TYPES.excalidraw,
         data: {
@@ -172,9 +194,19 @@ export const loadSceneOrLibraryFromBlob = async (
             {
               theme: localAppState?.theme,
               fileHandle: fileHandle || blob.handle || null,
-              ...cleanAppStateForExport(data.appState || {}),
-              ...(localAppState
-                ? getScrollToContentState(elements, localAppState)
+              ...exportedAppState,
+              pages,
+              activePageId,
+              ...(hasSavedViewport
+                ? {
+                    scrollX: activePage.scrollX ?? 0,
+                    scrollY: activePage.scrollY ?? 0,
+                    ...(activePage.zoom
+                      ? { zoom: activePage.zoom as any }
+                      : {}),
+                  }
+                : localAppState
+                ? getScrollToContentState(activePageElements, localAppState)
                 : {}),
             },
             localAppState,

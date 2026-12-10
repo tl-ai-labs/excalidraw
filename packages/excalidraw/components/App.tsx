@@ -71,6 +71,7 @@ import {
   arrayToMap,
   applyDarkModeFilter,
   AppEventBus,
+  randomId,
   type EXPORT_IMAGE_TYPES,
   CLASSES,
   Emitter,
@@ -186,6 +187,10 @@ import {
   Scene,
   Store,
   CaptureUpdateAction,
+  DEFAULT_PAGE_ID,
+  filterElementsByPage,
+  isElementOnPage,
+  stampElementPageId,
   type ElementUpdate,
   hitElementBoundingBox,
   isLineElement,
@@ -213,6 +218,7 @@ import type { GlobalPoint, LocalPoint } from "@excalidraw/math";
 
 import type {
   ExcalidrawElement,
+  ExcalidrawPage,
   ExcalidrawFreeDrawElement,
   ExcalidrawGenericElement,
   ExcalidrawLinearElement,
@@ -302,7 +308,11 @@ import {
 
 import { exportCanvas, loadFromBlob } from "../data";
 import Library, { distributeLibraryItemsOnSquareGrid } from "../data/library";
-import { restoreAppState, restoreElements } from "../data/restore";
+import {
+  restoreAppState,
+  restoreElements,
+  restorePages,
+} from "../data/restore";
 import { getCenter, getDistance } from "../gesture";
 import {
   copyElementRenderOverrides,
@@ -459,6 +469,7 @@ import type {
   ExcalidrawImperativeAPIEventMap,
   GenerateDiagramToCode,
   NullableGridSize,
+  NormalizedZoomValue,
   UIConfig,
 } from "../types";
 import type { RoughCanvas } from "roughjs/bin/canvas";
@@ -806,6 +817,12 @@ class App extends React.Component<AppProps, AppState> {
       getViewportOffsets: this.viewport.getOffsets,
       setElementRenderOverrides: this.setElementRenderOverrides,
       getSceneElements: this.getSceneElements,
+      getAllSceneElements: this.getAllSceneElements,
+      addPage: this.addPage,
+      switchPage: this.switchPage,
+      renamePage: this.renamePage,
+      reorderPages: this.reorderPages,
+      deletePage: this.deletePage,
       getAppState: () => this.state,
       getFiles: () => this.files,
       getName: this.getName,
@@ -2759,16 +2776,235 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   public getSceneElementsIncludingDeleted = () => {
-    return this.scene.getElementsIncludingDeleted();
+    return this.scene.getAllElementsIncludingDeleted();
   };
 
   public getSceneElementsMapIncludingDeleted = () => {
-    return this.scene.getElementsMapIncludingDeleted();
+    return this.scene.getAllElementsMapIncludingDeleted();
   };
 
   public getSceneElements = () => {
     return this.scene.getNonDeletedElements();
   };
+
+  public getAllSceneElements = () => {
+    return this.scene.getAllNonDeletedElements();
+  };
+
+  private getClearedTransientPageState = () => ({
+    selectedElementIds: {} as AppState["selectedElementIds"],
+    previousSelectedElementIds: {} as AppState["previousSelectedElementIds"],
+    selectedGroupIds: {} as AppState["selectedGroupIds"],
+    editingGroupId: null,
+    editingTextElement: null,
+    selectedLinearElement: null,
+    newElement: null,
+    resizingElement: null,
+    multiElement: null,
+    selectionElement: null,
+    editingFrame: null,
+    croppingElementId: null,
+    isCropping: false,
+    activeEmbeddable: null,
+    hoveredElementIds: {} as AppState["hoveredElementIds"],
+    activeLockedId: null,
+  });
+
+  private getPagesWithCurrentViewport = (
+    pages: readonly ExcalidrawPage[],
+    activePageId: string,
+  ): ExcalidrawPage[] =>
+    pages.map((page) =>
+      page.id === activePageId
+        ? {
+            ...page,
+            scrollX: this.state.scrollX,
+            scrollY: this.state.scrollY,
+            zoom: this.state.zoom,
+          }
+        : page,
+    );
+
+  private syncSceneDefaultPageId = (pages: readonly ExcalidrawPage[]) => {
+    const defaultPageId = pages.some((p) => p.id === DEFAULT_PAGE_ID)
+      ? DEFAULT_PAGE_ID
+      : pages[0]?.id ?? DEFAULT_PAGE_ID;
+    this.scene.setDefaultPageId(defaultPageId);
+    return defaultPageId;
+  };
+
+  public addPage = (name?: string): ExcalidrawPage => {
+    // Commit any pending edits on the current page before switching
+    this.store.commit(this.scene.getElementsMapIncludingDeleted(), this.state);
+
+    const existingNames = new Set(this.state.pages.map((p) => p.name));
+    let pageNumber = this.state.pages.length + 1;
+    let pageName = name?.trim();
+    if (!pageName) {
+      while (existingNames.has(`Page ${pageNumber}`)) {
+        pageNumber++;
+      }
+      pageName = `Page ${pageNumber}`;
+    }
+
+    const newPage: ExcalidrawPage = {
+      id: randomId(),
+      name: pageName,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: { value: 1 as NormalizedZoomValue },
+    };
+
+    const nextPages = [
+      ...this.getPagesWithCurrentViewport(
+        this.state.pages,
+        this.state.activePageId,
+      ),
+      newPage,
+    ];
+
+    this.scene.setActivePageId(newPage.id);
+    this.history.setActivePageId(newPage.id);
+
+    const nextStatePatch = {
+      pages: nextPages,
+      activePageId: newPage.id,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: { value: 1 as NormalizedZoomValue },
+      ...this.getClearedTransientPageState(),
+    };
+
+    this.store.syncSnapshot(this.scene.getElementsMapIncludingDeleted(), {
+      ...this.state,
+      ...nextStatePatch,
+    });
+    this.setState(nextStatePatch);
+
+    return newPage;
+  };
+
+  public switchPage = withBatchedUpdates((pageId: string) => {
+    if (pageId === this.state.activePageId) {
+      return;
+    }
+    const targetPage = this.state.pages.find((p) => p.id === pageId);
+    if (!targetPage) {
+      return;
+    }
+
+    // Commit any pending edits on the current page before switching
+    this.store.commit(this.scene.getElementsMapIncludingDeleted(), this.state);
+
+    const nextPages = this.getPagesWithCurrentViewport(
+      this.state.pages,
+      this.state.activePageId,
+    );
+
+    this.scene.setActivePageId(pageId);
+    this.history.setActivePageId(pageId);
+
+    const nextStatePatch = {
+      pages: nextPages,
+      activePageId: pageId,
+      scrollX: targetPage.scrollX ?? 0,
+      scrollY: targetPage.scrollY ?? 0,
+      zoom: targetPage.zoom
+        ? { value: getNormalizedZoom(targetPage.zoom.value) }
+        : { value: 1 as NormalizedZoomValue },
+      ...this.getClearedTransientPageState(),
+    };
+
+    this.store.syncSnapshot(this.scene.getElementsMapIncludingDeleted(), {
+      ...this.state,
+      ...nextStatePatch,
+    });
+    this.setState(nextStatePatch);
+  });
+
+  public renamePage = (pageId: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      return;
+    }
+    const target = this.state.pages.find((p) => p.id === pageId);
+    if (!target || target.name === trimmed) {
+      return;
+    }
+    const nextPages = this.state.pages.map((p) =>
+      p.id === pageId ? { ...p, name: trimmed } : p,
+    );
+    this.setState({ pages: nextPages });
+  };
+
+  public reorderPages = (fromIndex: number, toIndex: number) => {
+    const { pages } = this.state;
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= pages.length ||
+      toIndex >= pages.length
+    ) {
+      return;
+    }
+    const nextPages = [...pages];
+    const [moved] = nextPages.splice(fromIndex, 1);
+    nextPages.splice(toIndex, 0, moved);
+    this.setState({ pages: nextPages });
+  };
+
+  public deletePage = withBatchedUpdates((pageId: string) => {
+    if (this.state.pages.length <= 1) {
+      return;
+    }
+    const deletedIndex = this.state.pages.findIndex((p) => p.id === pageId);
+    if (deletedIndex === -1) {
+      return;
+    }
+
+    const defaultPageId = this.scene.getDefaultPageId();
+    const nextPages = this.state.pages.filter((p) => p.id !== pageId);
+
+    // Mark all elements belonging to the deleted page as deleted so collab syncs the deletion
+    const nextAllElements = this.scene
+      .getAllElementsIncludingDeleted()
+      .map((el) =>
+        isElementOnPage(el, pageId, defaultPageId) && !el.isDeleted
+          ? newElementWith(el, { isDeleted: true })
+          : el,
+      );
+
+    this.history.clearPage(pageId);
+
+    if (pageId === this.state.activePageId) {
+      const nextActivePage =
+        nextPages[Math.min(deletedIndex, nextPages.length - 1)];
+      this.scene.setActivePageId(nextActivePage.id);
+      this.history.setActivePageId(nextActivePage.id);
+      this.scene.replaceAllPagesElements(nextAllElements);
+
+      const nextStatePatch = {
+        pages: nextPages,
+        activePageId: nextActivePage.id,
+        scrollX: nextActivePage.scrollX ?? 0,
+        scrollY: nextActivePage.scrollY ?? 0,
+        zoom: nextActivePage.zoom
+          ? { value: getNormalizedZoom(nextActivePage.zoom.value) }
+          : { value: 1 as NormalizedZoomValue },
+        ...this.getClearedTransientPageState(),
+      };
+
+      this.store.syncSnapshot(this.scene.getElementsMapIncludingDeleted(), {
+        ...this.state,
+        ...nextStatePatch,
+      });
+      this.setState(nextStatePatch);
+    } else {
+      this.scene.replaceAllPagesElements(nextAllElements);
+      this.setState({ pages: nextPages });
+    }
+  });
 
   public onInsertElements = (elements: readonly ExcalidrawElement[]) => {
     this.addElementsFromPasteOrLibrary({
@@ -3136,8 +3372,28 @@ class App extends React.Component<AppProps, AppState> {
     let didUpdate = false;
 
     let editingTextElement: AppState["editingTextElement"] | null = null;
+    if (actionResult.replaceAllPages && actionResult.appState) {
+      const nextPages =
+        actionResult.appState.pages !== undefined
+          ? restorePages(actionResult.appState.pages)
+          : this.state.pages;
+      this.syncSceneDefaultPageId(nextPages);
+      const nextActivePageId =
+        actionResult.appState.activePageId &&
+        nextPages.some((p) => p.id === actionResult.appState!.activePageId)
+          ? actionResult.appState.activePageId
+          : nextPages.some((p) => p.id === this.state.activePageId)
+          ? this.state.activePageId
+          : nextPages[0].id;
+      this.scene.setActivePageId(nextActivePageId);
+      this.history.setActivePageId(nextActivePageId);
+    }
     if (actionResult.elements) {
-      this.scene.replaceAllElements(actionResult.elements);
+      if (actionResult.replaceAllPages) {
+        this.scene.replaceAllPagesElements(actionResult.elements);
+      } else {
+        this.scene.replaceAllElements(actionResult.elements);
+      }
       didUpdate = true;
     }
 
@@ -3554,7 +3810,10 @@ class App extends React.Component<AppProps, AppState> {
     (opts?: { resetLoadingState: boolean }) => {
       this.elementRenderOverrides = new Map();
       this.elementRenderOffsets = new Map();
-      this.scene.replaceAllElements([]);
+      this.scene.setDefaultPageId(DEFAULT_PAGE_ID);
+      this.scene.setActivePageId(DEFAULT_PAGE_ID);
+      this.history.setActivePageId(DEFAULT_PAGE_ID);
+      this.scene.replaceAllPagesElements([]);
       this.setState((state) => ({
         ...getDefaultAppState(),
         isLoading: opts?.resetLoadingState ? false : state.isLoading,
@@ -3696,6 +3955,7 @@ class App extends React.Component<AppProps, AppState> {
       elements: restoredElements,
       appState: restoredAppState,
       files: initialData?.files,
+      replaceAllPages: true,
       captureUpdate: CaptureUpdateAction.NEVER,
     });
 
@@ -4501,8 +4761,9 @@ class App extends React.Component<AppProps, AppState> {
     // init, which would trigger onChange with empty elements, which would then
     // override whatever is in localStorage currently.
     if (!this.state.isLoading) {
-      this.props.onChange?.(elements, this.state, this.files);
-      this.onChangeEmitter.trigger(elements, this.state, this.files);
+      const allElements = this.scene.getAllElementsIncludingDeleted();
+      this.props.onChange?.(allElements, this.state, this.files);
+      this.onChangeEmitter.trigger(allElements, this.state, this.files);
     }
   }
 
@@ -4638,8 +4899,16 @@ class App extends React.Component<AppProps, AppState> {
         ? this.viewport.lastPosition.y
         : this.state.height / 2 + this.state.offsetTop;
 
+    const elementsForActivePage = elements.map((el) =>
+      stampElementPageId(
+        el,
+        this.scene.getActivePageId(),
+        this.scene.getDefaultPageId(),
+      ),
+    );
+
     const duplication = this.duplicate.duplicateAtSceneCoords(
-      elements,
+      elementsForActivePage,
       viewportCoordsToSceneCoords({ clientX, clientY }, this.state),
       {
         retainSeed: opts.retainSeed,
@@ -4991,8 +5260,34 @@ class App extends React.Component<AppProps, AppState> {
     }) => {
       const { elements, appState, collaborators, captureUpdate } = sceneData;
 
+      let nextActivePageId = this.scene.getActivePageId();
+      let nextDefaultPageId = this.scene.getDefaultPageId();
+      const partialAppState = appState as Partial<AppState> | null | undefined;
+      if (
+        partialAppState &&
+        (partialAppState.pages !== undefined ||
+          partialAppState.activePageId !== undefined)
+      ) {
+        const nextPages =
+          partialAppState.pages !== undefined
+            ? restorePages(partialAppState.pages)
+            : this.state.pages;
+        nextDefaultPageId = this.syncSceneDefaultPageId(nextPages);
+        nextActivePageId =
+          partialAppState.activePageId &&
+          nextPages.some((p) => p.id === partialAppState.activePageId)
+            ? partialAppState.activePageId
+            : nextPages.some((p) => p.id === this.state.activePageId)
+            ? this.state.activePageId
+            : nextPages[0].id;
+        this.scene.setActivePageId(nextActivePageId);
+        this.history.setActivePageId(nextActivePageId);
+      }
+
       if (captureUpdate) {
-        const nextElements = elements ? elements : undefined;
+        const nextElements = elements
+          ? filterElementsByPage(elements, nextActivePageId, nextDefaultPageId)
+          : undefined;
         const observedAppState = appState
           ? getObservedAppState({
               ...this.store.snapshot.appState,
@@ -5012,7 +5307,7 @@ class App extends React.Component<AppProps, AppState> {
       }
 
       if (elements) {
-        this.scene.replaceAllElements(elements);
+        this.scene.replaceAllPagesElements(elements);
       }
 
       if (collaborators) {
@@ -10984,6 +11279,7 @@ class App extends React.Component<AppProps, AppState> {
             isLoading: false,
           },
           replaceFiles: true,
+          replaceAllPages: true,
           captureUpdate: CaptureUpdateAction.IMMEDIATELY,
         });
         return true;

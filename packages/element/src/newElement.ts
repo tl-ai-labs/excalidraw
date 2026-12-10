@@ -168,6 +168,7 @@ const _newElementBase = <T extends ExcalidrawElement>(
     created: rest.created === undefined ? timestamp : rest.created,
     link,
     locked,
+    ...(rest.pageId !== undefined ? { pageId: rest.pageId } : {}),
     customData: rest.customData,
   };
   return element;

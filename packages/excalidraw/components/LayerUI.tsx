@@ -59,6 +59,7 @@ import { ImageExportDialog } from "./ImageExportDialog";
 import { Island } from "./Island";
 import { JSONExportDialog } from "./JSONExportDialog";
 import { LaserPointerButton } from "./LaserPointerButton";
+import { PageTabs } from "./PageTabs";
 import { Toast } from "./Toast";
 import { Toolbar } from "./Toolbar";
 import {
@@ -645,7 +646,12 @@ const LayerUI = ({
             />
           )}
           <div
-            className="layer-ui__wrapper"
+            className={clsx("layer-ui__wrapper", {
+              "layer-ui__wrapper--has-page-tabs":
+                defaultUIEnabled &&
+                !appState.zenModeEnabled &&
+                (!appState.viewModeEnabled || appState.pages.length > 1),
+            })}
             style={
               isSidebarDockedAndFits
                 ? { width: `calc(100% - var(--right-sidebar-width))` }
@@ -662,6 +668,11 @@ const LayerUI = ({
               defaultUIEnabled={defaultUIEnabled}
               zoomUIEnabled={zoomUIEnabled}
             />
+            {defaultUIEnabled &&
+              !appState.zenModeEnabled &&
+              (!appState.viewModeEnabled || appState.pages.length > 1) && (
+                <PageTabs appState={appState} />
+              )}
             {(appState.toast ||
               (scrollBackToContentUIEnabled && appState.scrolledOutside) ||
               appProps.viewportStatusFrame?.label) && (

@@ -37,6 +37,8 @@ import {
 } from "@excalidraw/common";
 import {
   calculateFixedPointForNonElbowArrowBinding,
+  createDefaultPage,
+  DEFAULT_PAGE_NAME,
   getNonDeletedElements,
   normalizeArrowhead,
   isPointInElement,
@@ -94,6 +96,7 @@ import type {
   ExcalidrawElbowArrowElement,
   ExcalidrawElement,
   ExcalidrawLinearElement,
+  ExcalidrawPage,
   ExcalidrawSelectionElement,
   ExcalidrawTextElement,
   FixedPointBinding,
@@ -448,8 +451,9 @@ const repairBinding = <T extends ExcalidrawArrowElement>(
 };
 
 const restoreElementWithProperties = <
-  T extends Required<Omit<ExcalidrawElement, "customData">> & {
+  T extends Required<Omit<ExcalidrawElement, "customData" | "pageId">> & {
     customData?: ExcalidrawElement["customData"];
+    pageId?: ExcalidrawElement["pageId"];
     /** @deprecated */
     boundElementIds?: readonly ExcalidrawElement["id"][];
     /** @deprecated */
@@ -1265,6 +1269,68 @@ const restoreFontTopPicks = (
   return fontFamilies.size ? [...fontFamilies] : null;
 };
 
+export const restorePages = (pages: unknown): readonly ExcalidrawPage[] => {
+  if (!Array.isArray(pages) || pages.length === 0) {
+    return [createDefaultPage()];
+  }
+
+  const seenIds = new Set<string>();
+  const restored: ExcalidrawPage[] = [];
+
+  for (const rawPage of pages) {
+    if (!rawPage || typeof rawPage !== "object") {
+      continue;
+    }
+    const candidate = rawPage as Record<string, unknown>;
+    const id =
+      typeof candidate.id === "string" && candidate.id.trim().length > 0
+        ? candidate.id
+        : null;
+    if (!id || seenIds.has(id)) {
+      continue;
+    }
+    seenIds.add(id);
+
+    const name =
+      typeof candidate.name === "string" && candidate.name.trim().length > 0
+        ? candidate.name
+        : restored.length === 0
+        ? DEFAULT_PAGE_NAME
+        : `Page ${restored.length + 1}`;
+
+    const page: {
+      id: string;
+      name: string;
+      scrollX?: number;
+      scrollY?: number;
+      zoom?: { value: number };
+    } = { id, name };
+
+    if (isFiniteNumber(candidate.scrollX)) {
+      page.scrollX = candidate.scrollX;
+    }
+    if (isFiniteNumber(candidate.scrollY)) {
+      page.scrollY = candidate.scrollY;
+    }
+    const rawZoom = candidate.zoom;
+    if (isFiniteNumber(rawZoom)) {
+      page.zoom = { value: getNormalizedZoom(rawZoom) };
+    } else if (
+      rawZoom &&
+      typeof rawZoom === "object" &&
+      isFiniteNumber((rawZoom as { value?: unknown }).value)
+    ) {
+      page.zoom = {
+        value: getNormalizedZoom((rawZoom as { value: number }).value),
+      };
+    }
+
+    restored.push(page);
+  }
+
+  return restored.length > 0 ? restored : [createDefaultPage()];
+};
+
 export const restoreAppState = (
   appState: ImportedDataState["appState"],
   localAppState: Partial<AppState> | null | undefined,
@@ -1338,8 +1404,17 @@ export const restoreAppState = (
       defaultAppState.currentItemStrokeWidthKey;
   }
 
+  const restoredPages = restorePages(nextAppState.pages);
+  const restoredActivePageId =
+    typeof nextAppState.activePageId === "string" &&
+    restoredPages.some((p) => p.id === nextAppState.activePageId)
+      ? nextAppState.activePageId
+      : restoredPages[0].id;
+
   return {
     ...nextAppState,
+    pages: restoredPages,
+    activePageId: restoredActivePageId,
     cursorButton: localAppState?.cursorButton || "up",
     // reset on fresh restore so as to hide the UI button if penMode not active
     penDetected:

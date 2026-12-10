@@ -12,6 +12,7 @@ import { MobileToolbar } from "./MobileToolbar";
 import { FixedSideContainer } from "./FixedSideContainer";
 
 import { Island } from "./Island";
+import { PageTabs } from "./PageTabs";
 
 import { PenModeButton } from "./PenModeButton";
 import { ViewportStatusBadge } from "./ViewportStatusFrame/ViewportStatusFrame";
@@ -183,6 +184,10 @@ export const MobileMenu = ({
             {appState.openDialog?.name !== "elementLinkSelector" &&
               renderToolbar()}
           </Island>
+          {!appState.zenModeEnabled &&
+            (!appState.viewModeEnabled || appState.pages.length > 1) && (
+              <PageTabs appState={appState} />
+            )}
         </div>
       )}
 
