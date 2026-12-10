@@ -39,6 +39,7 @@ import {
   calculateFixedPointForNonElbowArrowBinding,
   getNonDeletedElements,
   normalizeArrowhead,
+  normalizeArrowheadSize,
   isPointInElement,
   isValidPolygon,
   projectFixedPointOntoDiagonal,
@@ -629,6 +630,7 @@ export const restoreElement = (
     case "draw":
       const startArrowhead = normalizeArrowhead(element.startArrowhead);
       const endArrowhead = normalizeArrowhead(element.endArrowhead);
+      const arrowheadSize = normalizeArrowheadSize(element.arrowheadSize);
       let x = element.x;
       let y = element.y;
       let points = restoreLinearElementPoints(
@@ -653,6 +655,7 @@ export const restoreElement = (
         endBinding: null,
         startArrowhead,
         endArrowhead,
+        ...(arrowheadSize !== undefined ? { arrowheadSize } : {}),
         points,
         x,
         y,
@@ -665,6 +668,9 @@ export const restoreElement = (
           : {}),
         ...getSizeFromPoints(points),
       });
+      if (arrowheadSize === undefined) {
+        delete (restoredLine as { arrowheadSize?: unknown }).arrowheadSize;
+      }
 
       return handleOversizedLinearElements(restoredLine);
     case "arrow": {
@@ -673,6 +679,7 @@ export const restoreElement = (
         element.endArrowhead === undefined
           ? "arrow"
           : normalizeArrowhead(element.endArrowhead);
+      const arrowheadSize = normalizeArrowheadSize(element.arrowheadSize);
       const x = element.x as number | undefined;
       const y = element.y as number | undefined;
       const points = restoreLinearElementPoints(
@@ -705,6 +712,7 @@ export const restoreElement = (
         ),
         startArrowhead,
         endArrowhead,
+        ...(arrowheadSize !== undefined ? { arrowheadSize } : {}),
         points,
         x: x ?? 0,
         y: y ?? 0,
@@ -725,6 +733,9 @@ export const restoreElement = (
             endIsSpecial: element.endIsSpecial,
           })
         : restoreElementWithProperties(element as ExcalidrawArrowElement, base);
+      if (arrowheadSize === undefined) {
+        delete (restoredElement as { arrowheadSize?: unknown }).arrowheadSize;
+      }
 
       const normalizedRestoredElement = {
         ...restoredElement,
@@ -1303,6 +1314,14 @@ export const restoreAppState = (
         : localValue !== undefined
         ? localValue
         : defaultValue;
+  }
+
+  const currentItemArrowheadSize = normalizeArrowheadSize(
+    appState.currentItemArrowheadSize ??
+      localAppState?.currentItemArrowheadSize,
+  );
+  if (currentItemArrowheadSize !== undefined) {
+    nextAppState.currentItemArrowheadSize = currentItemArrowheadSize;
   }
 
   const boxSelectionMode =

@@ -31,6 +31,7 @@ import type {
 import type { AppState } from "@excalidraw/excalidraw/types";
 import type { Mutable } from "@excalidraw/common/utility-types";
 
+import { getArrowheadSizeScale } from "./arrowheads";
 import { ELBOW_ARROW_CORNER_RADIUS, generateRoughOptions } from "./shape";
 import { ShapeCache } from "./shape";
 import { LinearElementEditor } from "./linearElementEditor";
@@ -58,6 +59,7 @@ import type { Drawable, Op } from "roughjs/bin/core";
 import type { Point as RoughPoint } from "roughjs/bin/geometry";
 import type {
   Arrowhead,
+  ArrowheadSize,
   CardinalityArrowhead,
   ElementsMap,
   ElementsMapOrArray,
@@ -723,8 +725,7 @@ export const CARDINALITY_INNER_BAR_OFFSET = -0.5;
 export const CARDINALITY_ZERO_CIRCLE_OFFSET = 1.5;
 export const CARDINALITY_ZERO_CIRCLE_SCALE = 0.8;
 
-/** @returns number in pixels */
-export const getArrowheadSize = (arrowhead: Arrowhead): number => {
+const getBaseArrowheadSize = (arrowhead: Arrowhead): number => {
   switch (arrowhead) {
     case "arrow":
       return 25;
@@ -742,6 +743,14 @@ export const getArrowheadSize = (arrowhead: Arrowhead): number => {
     default:
       return 15;
   }
+};
+
+/** @returns number in pixels */
+export const getArrowheadSize = (
+  arrowhead: Arrowhead,
+  arrowheadSize?: ArrowheadSize,
+): number => {
+  return getBaseArrowheadSize(arrowhead) * getArrowheadSizeScale(arrowheadSize);
 };
 
 const ARROW_ARROWHEAD_ANGLE = 20;
@@ -862,13 +871,14 @@ const getCardinalityMarkerScale = (
   marker: CardinalityArrowhead,
   { length, turn }: ArrowheadCorner,
   strokeWidth: number,
+  arrowheadSize?: ArrowheadSize,
 ) => {
   // scales at which each part reaches back from the tip at most to the corner
   const bar = (offset: number) => {
     const angle = degreesToRadians(getArrowheadAngle("cardinality_one"));
     return (
       length /
-      (getArrowheadSize("cardinality_one") *
+      (getArrowheadSize("cardinality_one", arrowheadSize) *
         (offset +
           Math.cos(angle) +
           // the bar's ends stay closer to the arrow than to the previous
@@ -876,13 +886,14 @@ const getCardinalityMarkerScale = (
           Math.sin(angle) * Math.tan(turn / 2)))
     );
   };
-  const crowsFoot = () => length / getArrowheadSize("cardinality_many");
+  const crowsFoot = () =>
+    length / getArrowheadSize("cardinality_many", arrowheadSize);
   // see generateArrowheadOutlineCircle() for the diameter
   const circle = () =>
     (length -
       ((strokeWidth - 2) * CARDINALITY_ZERO_CIRCLE_SCALE) / 2 -
       strokeWidth) /
-    (getArrowheadSize("circle_outline") *
+    (getArrowheadSize("circle_outline", arrowheadSize) *
       (CARDINALITY_ZERO_CIRCLE_OFFSET + CARDINALITY_ZERO_CIRCLE_SCALE / 2));
 
   switch (marker) {
@@ -933,8 +944,13 @@ const getArrowheadSizeBeyondLastSegment = (
   if (marker && isCardinalityArrowhead(marker)) {
     return isCurved
       ? 0
-      : getArrowheadSize(arrowhead) *
-          getCardinalityMarkerScale(marker, corner, element.strokeWidth);
+      : getArrowheadSize(arrowhead, element.arrowheadSize) *
+          getCardinalityMarkerScale(
+            marker,
+            corner,
+            element.strokeWidth,
+            element.arrowheadSize,
+          );
   }
 
   // circles have no direction, the previous segment can run into them
@@ -966,7 +982,8 @@ const getArrowheadSizeBeyondLastSegment = (
     case "arrow": {
       // only grow as much as legibility needs, a full-size arrowhead past
       // a sharp turn looks like an outline triangle
-      const legibleSize = getArrowheadSize(arrowhead) / 2;
+      const legibleSize =
+        getArrowheadSize(arrowhead, element.arrowheadSize) / 2;
       // keep the open sides' strokes off the previous segment's. Smaller
       // arrowheads are wider, so check the angles at both ends of the range.
       return Math.min(
@@ -1055,7 +1072,7 @@ export const getArrowheadPoints = (
   const nx = (x2 - x1) / distance;
   const ny = (y2 - y1) / distance;
 
-  const size = getArrowheadSize(arrowhead);
+  const size = getArrowheadSize(arrowhead, element.arrowheadSize);
 
   let length = 0;
 
@@ -1186,6 +1203,112 @@ const generateLinearElementShape = (
   );
 };
 
+const getArrowheadPartBounds = (
+  element: ExcalidrawLinearElement,
+  shape: Drawable[],
+  position: "start" | "end",
+  arrowhead: Arrowhead,
+  transformXY: (p: GlobalPoint) => GlobalPoint,
+  offsetMultiplier = 0,
+  circleScale = 1,
+): Bounds | null => {
+  const points = getArrowheadPoints(
+    element,
+    shape,
+    position,
+    arrowhead,
+    offsetMultiplier,
+  );
+  if (!points) {
+    return null;
+  }
+
+  if (arrowhead === "circle" || arrowhead === "circle_outline") {
+    const [tx, ty, diameter] = points;
+    const [cx, cy] = transformXY(pointFrom<GlobalPoint>(tx, ty));
+    const radius = (diameter * circleScale) / 2;
+    return [cx - radius, cy - radius, cx + radius, cy + radius];
+  }
+
+  const pts: GlobalPoint[] = [];
+  for (let i = 0; i < points.length; i += 2) {
+    pts.push(transformXY(pointFrom<GlobalPoint>(points[i], points[i + 1])));
+  }
+  return getBoundsFromPoints(pts);
+};
+
+const getArrowheadBounds = (
+  element: ExcalidrawLinearElement,
+  shape: Drawable[],
+  position: "start" | "end",
+  arrowhead: Arrowhead,
+  transformXY: (p: GlobalPoint) => GlobalPoint,
+): Bounds | null => {
+  const parts: Array<
+    [part: Arrowhead, offsetMultiplier?: number, circleScale?: number]
+  > = (() => {
+    switch (arrowhead) {
+      case "cardinality_one_or_many":
+        return [
+          ["cardinality_many"],
+          ["cardinality_one", CARDINALITY_ONE_OR_MANY_BAR_OFFSET],
+        ];
+      case "cardinality_exactly_one":
+        return [
+          ["cardinality_one", CARDINALITY_INNER_BAR_OFFSET],
+          ["cardinality_one"],
+        ];
+      case "cardinality_zero_or_one":
+        return [
+          [
+            "circle_outline",
+            CARDINALITY_ZERO_CIRCLE_OFFSET,
+            CARDINALITY_ZERO_CIRCLE_SCALE,
+          ],
+          ["cardinality_one", CARDINALITY_INNER_BAR_OFFSET],
+        ];
+      case "cardinality_zero_or_many":
+        return [
+          ["cardinality_many"],
+          [
+            "circle_outline",
+            CARDINALITY_ZERO_CIRCLE_OFFSET,
+            CARDINALITY_ZERO_CIRCLE_SCALE,
+          ],
+        ];
+      default:
+        return [[arrowhead]];
+    }
+  })();
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let hasBounds = false;
+
+  for (const [part, offsetMultiplier, circleScale] of parts) {
+    const partBounds = getArrowheadPartBounds(
+      element,
+      shape,
+      position,
+      part,
+      transformXY,
+      offsetMultiplier,
+      circleScale,
+    );
+    if (partBounds) {
+      minX = Math.min(minX, partBounds[0]);
+      minY = Math.min(minY, partBounds[1]);
+      maxX = Math.max(maxX, partBounds[2]);
+      maxY = Math.max(maxY, partBounds[3]);
+      hasBounds = true;
+    }
+  }
+
+  return hasBounds ? [minX, minY, maxX, maxY] : null;
+};
+
 const getLinearElementRotatedBounds = (
   element: ExcalidrawLinearElement,
   cx: number,
@@ -1231,7 +1354,30 @@ const getLinearElementRotatedBounds = (
       element.angle,
     );
   const res = getMinMaxXYFromCurvePathOps(ops, transformXY);
-  let coords: Bounds = [res[0], res[1], res[2], res[3]];
+  let [minX, minY, maxX, maxY] = res;
+
+  for (const [position, arrowhead] of [
+    ["start", element.startArrowhead],
+    ["end", element.endArrowhead],
+  ] as const) {
+    if (arrowhead) {
+      const headBounds = getArrowheadBounds(
+        element,
+        [shape],
+        position,
+        arrowhead,
+        transformXY,
+      );
+      if (headBounds) {
+        minX = Math.min(minX, headBounds[0]);
+        minY = Math.min(minY, headBounds[1]);
+        maxX = Math.max(maxX, headBounds[2]);
+        maxY = Math.max(maxY, headBounds[3]);
+      }
+    }
+  }
+
+  let coords: Bounds = [minX, minY, maxX, maxY];
   if (boundTextElement) {
     const coordsWithBoundText = LinearElementEditor.getMinMaxXYWithBoundText(
       element,

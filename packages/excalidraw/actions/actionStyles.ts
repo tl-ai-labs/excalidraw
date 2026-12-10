@@ -1,4 +1,5 @@
 import {
+  DEFAULT_ARROWHEAD_SIZE,
   DEFAULT_FONT_SIZE,
   DEFAULT_FONT_FAMILY,
   DEFAULT_TEXT_ALIGN,
@@ -186,9 +187,17 @@ export const actionPasteStyles = register({
               newElement.type === "arrow" &&
               isArrowElement(elementStylesToCopyFrom)
             ) {
+              const nextArrowheadSize =
+                elementStylesToCopyFrom.arrowheadSize ??
+                (newElement.arrowheadSize !== undefined
+                  ? DEFAULT_ARROWHEAD_SIZE
+                  : undefined);
               newElement = newElementWith(newElement, {
                 startArrowhead: elementStylesToCopyFrom.startArrowhead,
                 endArrowhead: elementStylesToCopyFrom.endArrowhead,
+                ...(nextArrowheadSize !== undefined
+                  ? { arrowheadSize: nextArrowheadSize }
+                  : {}),
               });
               if (isElbowArrow(newElement)) {
                 newElement = newElementWith(

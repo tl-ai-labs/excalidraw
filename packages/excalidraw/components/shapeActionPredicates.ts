@@ -146,6 +146,13 @@ export const getShapeActionPredicates = (
     roundness: forToolOrSelection(canChangeRoundness),
     arrowType: forToolOrSelection(toolIsArrow),
     arrowheads: forToolOrSelection(canHaveArrowheads),
+    arrowheadSize:
+      forToolOrSelection(canHaveArrowheads) ||
+      targetElements.some(
+        (element) =>
+          isLinearElement(element) &&
+          (element.startArrowhead !== null || element.endArrowhead !== null),
+      ),
 
     // text
     text: activeToolType === "text" || targetElements.some(isTextElement),

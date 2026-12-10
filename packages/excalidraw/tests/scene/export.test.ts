@@ -22,6 +22,7 @@ import * as staticSceneModule from "../../renderer/staticScene";
 import { exportScene } from "../../scene/export";
 
 import { prepareElementsForExport } from "../../data";
+import { restoreElements } from "../../data/restore";
 import {
   diamondFixture,
   ellipseFixture,
@@ -511,6 +512,49 @@ describe("export background", () => {
     expect(getCanvasFillStyles(canvasWithoutBackground)).toContain("#abcdef");
 
     warn.mockRestore();
+  });
+
+  it("exportToSvg renders a smaller arrowhead after restoring arrowheadSize", async () => {
+    const makeRestoredArrow = (arrowheadSize?: "small" | "medium" | "large") =>
+      restoreElements(
+        [
+          API.createElement({
+            type: "arrow",
+            width: 120,
+            height: 0,
+            points: [
+              pointFrom<LocalPoint>(0, 0),
+              pointFrom<LocalPoint>(120, 0),
+            ],
+            endArrowhead: "triangle",
+            arrowheadSize,
+            roughness: 0,
+          }),
+        ],
+        null,
+      );
+
+    const [legacyArrow] = makeRestoredArrow(undefined);
+    const [smallArrow] = makeRestoredArrow("small");
+    const [mediumArrow] = makeRestoredArrow("medium");
+
+    expect("arrowheadSize" in legacyArrow).toBe(false);
+    expect((smallArrow as any).arrowheadSize).toBe("small");
+
+    const exportSvgHeight = async (elements: readonly any[]) => {
+      const svg = await exportScene({
+        type: "svg",
+        data: { elements, appState: {}, files: null },
+      });
+      return Number(svg.getAttribute("height"));
+    };
+
+    const legacyHeight = await exportSvgHeight([legacyArrow]);
+    const mediumHeight = await exportSvgHeight([mediumArrow]);
+    const smallHeight = await exportSvgHeight([smallArrow]);
+
+    expect(legacyHeight).toBeCloseTo(mediumHeight);
+    expect(smallHeight).toBeLessThan(legacyHeight);
   });
 });
 
