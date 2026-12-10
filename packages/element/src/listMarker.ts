@@ -1,6 +1,7 @@
 import { arrayToMap } from "@excalidraw/common";
 
 import { refreshTextDimensions } from "./newElement";
+import { updateTextStyleRangesForTextEdit } from "./textStyleRanges";
 import {
   getBoundTextElement,
   getContainerElement,
@@ -211,13 +212,24 @@ const setText = (
   scene: Scene,
   renderEnvironment: RenderEnvironment | undefined,
 ) => {
+  const styleRangesUpdate = element.styleRanges?.length
+    ? {
+        styleRanges:
+          updateTextStyleRangesForTextEdit(
+            element.styleRanges,
+            element.originalText,
+            originalText,
+          ) ?? null,
+      }
+    : {};
   if (container) {
-    scene.mutateElement(element, { originalText });
+    scene.mutateElement(element, { originalText, ...styleRangesUpdate });
     // re-wraps the label, and grows the container if need be
     redrawTextBoundingBox(element, container, scene, renderEnvironment);
   } else {
     scene.mutateElement(element, {
       originalText,
+      ...styleRangesUpdate,
       // re-wraps the text, and keeps it anchored as per its alignment
       ...refreshTextDimensions(
         element,

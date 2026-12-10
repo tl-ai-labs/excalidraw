@@ -78,7 +78,10 @@ import {
   syncMovedIndices,
 } from "@excalidraw/element";
 
-import { refreshTextDimensions } from "@excalidraw/element";
+import {
+  refreshTextDimensions,
+  restoreTextStyleRanges,
+} from "@excalidraw/element";
 
 import { getNormalizedDimensions } from "@excalidraw/element";
 
@@ -571,6 +574,12 @@ export const restoreElement = (
       }
       const text = (typeof element.text === "string" && element.text) || "";
 
+      const originalText = element.originalText || text;
+      const styleRanges = restoreTextStyleRanges(
+        element.styleRanges,
+        originalText.length,
+      );
+
       const lineHeight =
         element.lineHeight ||
         restoreLineHeight({ ...element, fontSize, fontFamily, text });
@@ -581,7 +590,7 @@ export const restoreElement = (
         textAlign: element.textAlign || DEFAULT_TEXT_ALIGN,
         verticalAlign: element.verticalAlign || DEFAULT_VERTICAL_ALIGN,
         containerId: element.containerId ?? null,
-        originalText: element.originalText || text,
+        originalText,
         autoResize: element.autoResize ?? true,
         lineHeight,
         labelPosition: isFiniteNumber(element.labelPosition)
@@ -592,7 +601,12 @@ export const restoreElement = (
         baseFontSize: isFiniteNumber(element.baseFontSize)
           ? normalizeStickyNoteFontSize(element.baseFontSize)
           : null,
+        styleRanges,
       });
+
+      if (!styleRanges) {
+        delete (element as any).styleRanges;
+      }
 
       // if empty text, mark as deleted. We keep in array
       // for data integrity purposes (collab etc.)

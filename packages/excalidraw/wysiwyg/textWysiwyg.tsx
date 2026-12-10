@@ -40,7 +40,7 @@ import { getLineHeightInPx } from "@excalidraw/element";
 import { getLineWidth } from "@excalidraw/element";
 import { normalizeText } from "@excalidraw/element";
 import { wrapText } from "@excalidraw/element";
-import { getWrappedTextLines } from "@excalidraw/element";
+import { getStyledRunsForLine, getWrappedTextLines } from "@excalidraw/element";
 import {
   isArrowElement,
   isBoundToContainer,
@@ -479,10 +479,16 @@ export const textWysiwyg = ({
         editable.style.wordBreak = "break-word";
       }
 
-      Object.assign(editable.style, {
+      const isDark = appState.theme === THEME.DARK;
+      const baseColor = applyDarkModeFilter(
+        updatedTextElement.strokeColor,
+        isDark,
+      );
+      const hasStyleRanges = Boolean(updatedTextElement.styleRanges?.length);
+      const commonStyle = {
         font,
         // must be defined *after* font ¯\_(ツ)_/¯
-        lineHeight: updatedTextElement.lineHeight,
+        lineHeight: `${updatedTextElement.lineHeight}`,
         width: `${width}px`,
         height: `${height}px`,
         left: `${viewportX - editorBoxLeft}px`,
@@ -500,12 +506,56 @@ export const textWysiwyg = ({
         ),
         textAlign,
         verticalAlign,
-        color: applyDarkModeFilter(
-          updatedTextElement.strokeColor,
-          appState.theme === THEME.DARK,
-        ),
-        opacity: updatedTextElement.opacity / 100,
+      };
+
+      Object.assign(editable.style, {
+        ...commonStyle,
+        color: hasStyleRanges ? "transparent" : baseColor,
+        opacity: `${updatedTextElement.opacity / 100}`,
+        caretColor: hasStyleRanges ? baseColor : "",
       });
+
+      if (hasStyleRanges) {
+        backdrop.dir = editable.dir;
+        Object.assign(backdrop.style, {
+          ...commonStyle,
+          display: "inline-block",
+          whiteSpace: editable.style.whiteSpace,
+          wordBreak: editable.style.wordBreak,
+          overflowWrap: editable.style.overflowWrap,
+          color: baseColor,
+          opacity: `${updatedTextElement.opacity / 100}`,
+        });
+        const runs = getStyledRunsForLine(
+          {
+            text: updatedTextElement.originalText,
+            start: 0,
+            end: updatedTextElement.originalText.length,
+          },
+          updatedTextElement.styleRanges,
+        );
+        backdrop.replaceChildren(
+          ...runs.map((run) => {
+            const span = ownerDocument.createElement("span");
+            span.textContent = run.text;
+            if (run.color) {
+              span.style.color = applyDarkModeFilter(run.color, isDark);
+            }
+            if (run.backgroundColor) {
+              span.style.backgroundColor = applyDarkModeFilter(
+                run.backgroundColor,
+                isDark,
+              );
+            }
+            return span;
+          }),
+        );
+      } else {
+        backdrop.style.display = "none";
+        if (backdrop.childNodes.length) {
+          backdrop.replaceChildren();
+        }
+      }
       currentTextLayout = {
         angle: angle as Radians,
         font,
@@ -529,6 +579,25 @@ export const textWysiwyg = ({
       app.scene.mutateElement(updatedTextElement, { x: coordX, y: coordY });
     }
   };
+
+  const backdrop = ownerDocument.createElement("div");
+  backdrop.classList.add("excalidraw-wysiwyg-backdrop");
+  backdrop.setAttribute("aria-hidden", "true");
+  Object.assign(backdrop.style, {
+    position: "absolute",
+    display: "none",
+    minHeight: "1em",
+    backfaceVisibility: "hidden",
+    margin: 0,
+    padding: 0,
+    border: 0,
+    outline: 0,
+    background: "transparent",
+    overflow: "hidden",
+    pointerEvents: "none",
+    zIndex: "var(--zIndex-wysiwyg)",
+    boxSizing: "content-box",
+  });
 
   const editable = ownerDocument.createElement("textarea");
 
@@ -1113,6 +1182,7 @@ export const textWysiwyg = ({
     editorBox?.style.removeProperty("left");
     editorBox?.style.removeProperty("right");
 
+    backdrop.remove();
     editable.remove();
   };
 
@@ -1327,6 +1397,7 @@ export const textWysiwyg = ({
     });
   });
   ownerWindow.addEventListener("beforeunload", handleSubmit);
+  editorBox!.appendChild(backdrop);
   editorBox!.appendChild(editable);
 
   return handleSubmit;

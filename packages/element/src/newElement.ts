@@ -30,6 +30,7 @@ import {
 } from "./stickyNote";
 import { getBoundTextMaxWidth } from "./textElement";
 import { normalizeText, measureText } from "./textMeasurements";
+import { normalizeTextStyleRanges } from "./textStyleRanges";
 import { wrapText } from "./textWrapping";
 
 import { isLineElement } from "./typeChecks";
@@ -347,6 +348,7 @@ export const newTextElement = (
     autoResize?: ExcalidrawTextElement["autoResize"];
     labelPosition?: ExcalidrawTextElement["labelPosition"];
     baseFontSize?: ExcalidrawTextElement["baseFontSize"];
+    styleRanges?: ExcalidrawTextElement["styleRanges"];
     renderEnvironment?: RenderEnvironment;
   } & ElementConstructorOpts,
 ): NonDeleted<ExcalidrawTextElement> => {
@@ -354,6 +356,11 @@ export const newTextElement = (
   const fontSize = opts.fontSize || DEFAULT_FONT_SIZE;
   const lineHeight = opts.lineHeight || getLineHeight(fontFamily);
   const text = normalizeText(opts.text);
+  const originalText = opts.originalText ?? text;
+  const styleRanges = normalizeTextStyleRanges(
+    opts.styleRanges,
+    originalText.length,
+  );
   const metrics = measureText(
     text,
     getFontString({ fontFamily, fontSize }),
@@ -380,10 +387,11 @@ export const newTextElement = (
     width: metrics.width,
     height: metrics.height,
     containerId: opts.containerId || null,
-    originalText: opts.originalText ?? text,
+    originalText,
     autoResize: opts.autoResize ?? true,
     lineHeight,
     labelPosition: opts.labelPosition ?? null,
+    ...(styleRanges ? { styleRanges } : {}),
   };
 
   const textElement: NonDeleted<ExcalidrawTextElement> = newElementWith(
