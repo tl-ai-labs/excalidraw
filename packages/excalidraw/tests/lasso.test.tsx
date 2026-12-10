@@ -32,7 +32,10 @@ import { getSelectedElements } from "../scene";
 
 import { getLassoSelectedElementIds } from "../lasso/utils";
 
+import { API } from "./helpers/api";
 import { act, render } from "./test-utils";
+
+import type { BoxSelectionMode } from "../types";
 
 const { h } = window;
 
@@ -43,8 +46,13 @@ beforeEach(async () => {
   h.state.height = 1000;
 });
 
-const updatePath = (startPoint: GlobalPoint, points: LocalPoint[]) => {
+const updatePath = (
+  startPoint: GlobalPoint,
+  points: LocalPoint[],
+  boxSelectionMode: BoxSelectionMode = h.state.boxSelectionMode,
+) => {
   act(() => {
+    h.state.boxSelectionMode = boxSelectionMode;
     h.app.lassoTrail.startPath(startPoint[0], startPoint[1]);
 
     points.forEach((point) => {
@@ -74,6 +82,7 @@ const updatePath = (startPoint: GlobalPoint, points: LocalPoint[]) => {
       elementsSegments,
       intersectedElements: new Set(),
       enclosedElements: new Set(),
+      boxSelectionMode,
     });
 
     act(() =>
@@ -637,7 +646,7 @@ describe("Basic lasso selection tests", () => {
       [455.4453125, 422.06640625],
     ] as LocalPoint[];
 
-    updatePath(startPoint, points);
+    updatePath(startPoint, points, "overlap");
     const selectedElements = getSelectedElements(h.elements, h.state);
     expect(selectedElements.length).toBe(3);
     expect(selectedElements.filter((e) => e.type === "arrow").length).toBe(1);
@@ -647,6 +656,9 @@ describe("Basic lasso selection tests", () => {
     expect(selectedElements.filter((e) => e.type === "freedraw").length).toBe(
       1,
     );
+
+    updatePath(startPoint, points, "contain");
+    expect(getSelectedElements(h.elements, h.state).length).toBe(0);
   });
 
   it("Intersects some and encloses some", () => {
@@ -859,7 +871,7 @@ describe("Basic lasso selection tests", () => {
       [17.85546875, -53.44921875],
     ] as LocalPoint[];
 
-    updatePath(startPoint, points);
+    updatePath(startPoint, points, "overlap");
 
     const selectedElements = getSelectedElements(h.elements, h.state);
     expect(selectedElements.length).toBe(4);
@@ -869,6 +881,13 @@ describe("Basic lasso selection tests", () => {
     expect(selectedElements.filter((e) => e.type === "freedraw").length).toBe(
       1,
     );
+
+    updatePath(startPoint, points, "contain");
+
+    const wrappedElements = getSelectedElements(h.elements, h.state);
+    expect(wrappedElements.length).toBe(2);
+    expect(wrappedElements.filter((e) => e.type === "ellipse").length).toBe(1);
+    expect(wrappedElements.filter((e) => e.type === "diamond").length).toBe(1);
   });
 
   it("Single linear element", () => {
@@ -909,11 +928,14 @@ describe("Basic lasso selection tests", () => {
       [-42.0625, 102.12109375],
       [-42.0625, 102.12109375],
     ] as LocalPoint[];
-    updatePath(startPoint, points);
+    updatePath(startPoint, points, "overlap");
 
     const selectedElements = getSelectedElements(h.elements, h.state);
     expect(selectedElements.length).toBe(1);
     expect(h.app.state.selectedLinearElement).toBeDefined();
+
+    updatePath(startPoint, points, "contain");
+    expect(getSelectedElements(h.elements, h.state).length).toBe(0);
   });
 });
 
@@ -1186,7 +1208,7 @@ describe("Special cases", () => {
       [258.9296875, 170.1875],
     ] as LocalPoint[];
 
-    updatePath(startPoint, points);
+    updatePath(startPoint, points, "overlap");
 
     const selectedElements = getSelectedElements(h.elements, h.state);
     expect(selectedElements.length).toBe(1);
@@ -1795,10 +1817,331 @@ describe("Special cases", () => {
       [60.09375, -1.76953125],
     ] as LocalPoint[];
 
-    updatePath(startPoint, points);
+    updatePath(startPoint, points, "overlap");
 
     const selectedElements = getSelectedElements(h.elements, h.state);
     expect(selectedElements.length).toBe(16);
     expect(h.app.state.selectedGroupIds["-9NzH7Fa5JaHu4ArEFpa_"]).toBe(true);
+  });
+});
+
+describe("Lasso boxSelectionMode (contain vs overlap)", () => {
+  const selectWithPolygon = (
+    polygon: [number, number][],
+    boxSelectionMode: BoxSelectionMode,
+  ) => {
+    const [startX, startY] = polygon[0];
+    const startPoint = pointFrom<GlobalPoint>(startX, startY);
+    const localPoints = polygon.map(([x, y]) =>
+      pointFrom<LocalPoint>(x - startX, y - startY),
+    );
+    updatePath(startPoint, localPoints, boxSelectionMode);
+    return getSelectedElements(h.elements, h.state).map((el) => el.id);
+  };
+
+  it("handles rectangles in contain vs overlap mode (including corner clip and concave lasso)", () => {
+    const rect = API.createElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    });
+    API.setElements([rect]);
+
+    // Clips only the top-left corner of the rectangle
+    const cornerClip: [number, number][] = [
+      [-20, -20],
+      [30, -20],
+      [30, 30],
+      [-20, 30],
+    ];
+    expect(selectWithPolygon(cornerClip, "contain")).toEqual([]);
+    expect(selectWithPolygon(cornerClip, "overlap")).toEqual([rect.id]);
+
+    // Fully wraps the rectangle
+    const fullWrap: [number, number][] = [
+      [-20, -20],
+      [120, -20],
+      [120, 120],
+      [-20, 120],
+    ];
+    expect(selectWithPolygon(fullWrap, "contain")).toEqual([rect.id]);
+    expect(selectWithPolygon(fullWrap, "overlap")).toEqual([rect.id]);
+
+    // Concave C-shaped lasso: contains all 4 corners, but indents across the right edge
+    const concaveLasso: [number, number][] = [
+      [-20, -20],
+      [120, -20],
+      [120, 20],
+      [80, 50],
+      [120, 80],
+      [120, 120],
+      [-20, 120],
+    ];
+    expect(selectWithPolygon(concaveLasso, "contain")).toEqual([]);
+    expect(selectWithPolygon(concaveLasso, "overlap")).toEqual([rect.id]);
+  });
+
+  it("handles ellipses in contain vs overlap mode", () => {
+    const ellipse = API.createElement({
+      type: "ellipse",
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 80,
+    });
+    API.setElements([ellipse]);
+
+    const partial: [number, number][] = [
+      [-20, -20],
+      [60, -20],
+      [60, 100],
+      [-20, 100],
+    ];
+    expect(selectWithPolygon(partial, "contain")).toEqual([]);
+    expect(selectWithPolygon(partial, "overlap")).toEqual([ellipse.id]);
+
+    const fullWrap: [number, number][] = [
+      [-20, -20],
+      [140, -20],
+      [140, 100],
+      [-20, 100],
+    ];
+    expect(selectWithPolygon(fullWrap, "contain")).toEqual([ellipse.id]);
+    expect(selectWithPolygon(fullWrap, "overlap")).toEqual([ellipse.id]);
+  });
+
+  it("handles rotated shapes in contain vs overlap mode", () => {
+    const rotatedRect = API.createElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      angle: (Math.PI / 4) as Radians,
+    });
+    const rotatedEllipse = API.createElement({
+      type: "ellipse",
+      x: 200,
+      y: 0,
+      width: 100,
+      height: 60,
+      angle: (Math.PI / 3) as Radians,
+    });
+    API.setElements([rotatedRect, rotatedEllipse]);
+
+    // Clips part of the rotated rectangle
+    const clipRotatedRect: [number, number][] = [
+      [-30, -30],
+      [50, -30],
+      [50, 100],
+      [-30, 100],
+    ];
+    expect(selectWithPolygon(clipRotatedRect, "contain")).toEqual([]);
+    expect(selectWithPolygon(clipRotatedRect, "overlap")).toEqual([
+      rotatedRect.id,
+    ]);
+
+    // Fully encloses the rotated rectangle
+    const wrapRotatedRect: [number, number][] = [
+      [-40, -50],
+      [140, -50],
+      [140, 110],
+      [-40, 110],
+    ];
+    expect(selectWithPolygon(wrapRotatedRect, "contain")).toEqual([
+      rotatedRect.id,
+    ]);
+    expect(selectWithPolygon(wrapRotatedRect, "overlap")).toEqual([
+      rotatedRect.id,
+    ]);
+
+    // Clips part of the rotated ellipse
+    const clipRotatedEllipse: [number, number][] = [
+      [170, -40],
+      [250, -40],
+      [250, 100],
+      [170, 100],
+    ];
+    expect(selectWithPolygon(clipRotatedEllipse, "contain")).toEqual([]);
+    expect(selectWithPolygon(clipRotatedEllipse, "overlap")).toEqual([
+      rotatedEllipse.id,
+    ]);
+
+    // Fully encloses the rotated ellipse
+    const wrapRotatedEllipse: [number, number][] = [
+      [170, -50],
+      [330, -50],
+      [330, 110],
+      [170, 110],
+    ];
+    expect(selectWithPolygon(wrapRotatedEllipse, "contain")).toEqual([
+      rotatedEllipse.id,
+    ]);
+    expect(selectWithPolygon(wrapRotatedEllipse, "overlap")).toEqual([
+      rotatedEllipse.id,
+    ]);
+  });
+
+  it("handles lines in contain vs overlap mode (including U-shaped concave lasso)", () => {
+    const line = API.createElement({
+      type: "line",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 0,
+      points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(100, 0)],
+    });
+    API.setElements([line]);
+
+    // Touches only one half of the line
+    const halfLine: [number, number][] = [
+      [-20, -20],
+      [50, -20],
+      [50, 20],
+      [-20, 20],
+    ];
+    expect(selectWithPolygon(halfLine, "contain")).toEqual([]);
+    expect(selectWithPolygon(halfLine, "overlap")).toEqual([line.id]);
+
+    // U-shaped lasso enclosing both endpoints (0,0) and (100,0) but dipping below y=0 at x=50
+    const uShapedLasso: [number, number][] = [
+      [-20, -20],
+      [20, -20],
+      [20, 20],
+      [80, 20],
+      [80, -20],
+      [120, -20],
+      [120, 40],
+      [-20, 40],
+    ];
+    expect(selectWithPolygon(uShapedLasso, "contain")).toEqual([]);
+    expect(selectWithPolygon(uShapedLasso, "overlap")).toEqual([line.id]);
+
+    // Fully encloses the line
+    const fullWrap: [number, number][] = [
+      [-20, -20],
+      [120, -20],
+      [120, 20],
+      [-20, 20],
+    ];
+    expect(selectWithPolygon(fullWrap, "contain")).toEqual([line.id]);
+    expect(selectWithPolygon(fullWrap, "overlap")).toEqual([line.id]);
+  });
+
+  it("handles freehand strokes in contain vs overlap mode", () => {
+    const freedraw = API.createElement({
+      type: "freedraw",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      points: [
+        pointFrom<LocalPoint>(0, 0),
+        pointFrom<LocalPoint>(30, 40),
+        pointFrom<LocalPoint>(70, 20),
+        pointFrom<LocalPoint>(100, 60),
+      ],
+    });
+    API.setElements([freedraw]);
+
+    // Covers only the start of the stroke
+    const partial: [number, number][] = [
+      [-20, -20],
+      [50, -20],
+      [50, 80],
+      [-20, 80],
+    ];
+    expect(selectWithPolygon(partial, "contain")).toEqual([]);
+    expect(selectWithPolygon(partial, "overlap")).toEqual([freedraw.id]);
+
+    // Fully wraps the stroke
+    const fullWrap: [number, number][] = [
+      [-20, -20],
+      [120, -20],
+      [120, 80],
+      [-20, 80],
+    ];
+    expect(selectWithPolygon(fullWrap, "contain")).toEqual([freedraw.id]);
+    expect(selectWithPolygon(fullWrap, "overlap")).toEqual([freedraw.id]);
+  });
+
+  it("respects group containment in contain vs overlap mode", () => {
+    const rect1 = API.createElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 50,
+      height: 50,
+      groupIds: ["groupA"],
+    });
+    const rect2 = API.createElement({
+      type: "rectangle",
+      x: 150,
+      y: 0,
+      width: 50,
+      height: 50,
+      groupIds: ["groupA"],
+    });
+    API.setElements([rect1, rect2]);
+
+    // Wraps only rect1, not rect2
+    const wrapFirstOnly: [number, number][] = [
+      [-20, -20],
+      [70, -20],
+      [70, 70],
+      [-20, 70],
+    ];
+    expect(selectWithPolygon(wrapFirstOnly, "contain")).toEqual([]);
+    expect(selectWithPolygon(wrapFirstOnly, "overlap")).toEqual([
+      rect1.id,
+      rect2.id,
+    ]);
+
+    // Wraps both group members
+    const wrapBoth: [number, number][] = [
+      [-20, -20],
+      [220, -20],
+      [220, 70],
+      [-20, 70],
+    ];
+    expect(selectWithPolygon(wrapBoth, "contain")).toEqual([
+      rect1.id,
+      rect2.id,
+    ]);
+  });
+
+  it("does not select a container when only its bound text is enclosed in contain mode", () => {
+    const rect = API.createElement({
+      type: "rectangle",
+      id: "container-rect",
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 200,
+      boundElements: [{ id: "bound-text", type: "text" }],
+    });
+    const text = API.createElement({
+      type: "text",
+      id: "bound-text",
+      x: 80,
+      y: 80,
+      width: 40,
+      height: 40,
+      text: "hi",
+      containerId: rect.id,
+    });
+    API.setElements([rect, text]);
+
+    // Lasso inside rect wrapping only the bound text
+    const wrapTextOnly: [number, number][] = [
+      [70, 70],
+      [130, 70],
+      [130, 130],
+      [70, 130],
+    ];
+    expect(selectWithPolygon(wrapTextOnly, "contain")).toEqual([]);
+    expect(selectWithPolygon(wrapTextOnly, "overlap")).toEqual([rect.id]);
   });
 });
