@@ -9,11 +9,16 @@ import type { Degrees } from "@excalidraw/math";
 // Dark mode color transformation
 // ---------------------------------------------------------------------------
 
-// Browser-only cache to avoid memory leaks on server
+const DARK_MODE_INVERT_PERCENT = 93;
+const DARK_MODE_HUE_ROTATE_DEGREES = 180 as Degrees;
+
+// Browser-only caches to avoid memory leaks on server
 const DARK_MODE_COLORS_CACHE: Map<string, string> | null =
   typeof window !== "undefined" ? new Map() : null;
+const REVERSE_DARK_MODE_COLORS_CACHE: Map<string, string> | null =
+  typeof window !== "undefined" ? new Map() : null;
 
-function cssHueRotate(
+function cssHueRotateUnclamped(
   red: number,
   green: number,
   blue: number,
@@ -48,11 +53,26 @@ function cssHueRotate(
   const newG = r * matrix[3] + g * matrix[4] + b * matrix[5];
   const newB = r * matrix[6] + g * matrix[7] + b * matrix[8];
 
-  // clamp the values to [0, 1] range and convert back to [0, 255]
   return {
-    r: Math.round(Math.max(0, Math.min(1, newR)) * 255),
-    g: Math.round(Math.max(0, Math.min(1, newG)) * 255),
-    b: Math.round(Math.max(0, Math.min(1, newB)) * 255),
+    r: newR * 255,
+    g: newG * 255,
+    b: newB * 255,
+  };
+}
+
+function cssHueRotate(
+  red: number,
+  green: number,
+  blue: number,
+  degrees: Degrees,
+): { r: number; g: number; b: number } {
+  const { r, g, b } = cssHueRotateUnclamped(red, green, blue, degrees);
+
+  // clamp the values to [0, 255] range
+  return {
+    r: Math.round(clamp(r, 0, 255)),
+    g: Math.round(clamp(g, 0, 255)),
+    b: Math.round(clamp(b, 0, 255)),
   };
 }
 
@@ -80,6 +100,36 @@ const cssInvert = (
   return { r: invertedR, g: invertedG, b: invertedB };
 };
 
+const cssInvertInverse = (
+  r: number,
+  g: number,
+  b: number,
+  percent: number,
+): { r: number; g: number; b: number } => {
+  const p = clamp(percent, 0, 100) / 100;
+  const denominator = 1 - 2 * p;
+
+  if (denominator === 0) {
+    return {
+      r: Math.round(clamp(r, 0, 255)),
+      g: Math.round(clamp(g, 0, 255)),
+      b: Math.round(clamp(b, 0, 255)),
+    };
+  }
+
+  const uninvertComponent = (color: number): number => {
+    // Inverse of: inverted = color * (1 - p) + (255 - color) * p
+    const original = (color - 255 * p) / denominator;
+    return Math.round(clamp(original, 0, 255));
+  };
+
+  return {
+    r: uninvertComponent(r),
+    g: uninvertComponent(g),
+    b: uninvertComponent(b),
+  };
+};
+
 export const applyDarkModeFilter = (color: string, enable = true): string => {
   if (!enable) {
     return color;
@@ -96,18 +146,61 @@ export const applyDarkModeFilter = (color: string, enable = true): string => {
   // order of operations matters
   // (corresponds to "filter: invert(invertPercent) hue-rotate(hueDegrees)" in css)
   const rgb = tc.toRgb();
-  const inverted = cssInvert(rgb.r, rgb.g, rgb.b, 93);
+  const inverted = cssInvert(rgb.r, rgb.g, rgb.b, DARK_MODE_INVERT_PERCENT);
   const rotated = cssHueRotate(
     inverted.r,
     inverted.g,
     inverted.b,
-    180 as Degrees,
+    DARK_MODE_HUE_ROTATE_DEGREES,
   );
 
   const result = rgbToHex(rotated.r, rotated.g, rotated.b, alpha);
 
   if (DARK_MODE_COLORS_CACHE) {
     DARK_MODE_COLORS_CACHE.set(color, result);
+  }
+
+  return result;
+};
+
+/**
+ * Inverse of `applyDarkModeFilter`: maps an on-screen dark-mode color back to
+ * the underlying light-mode color.
+ *
+ * Forward applies `invert(93%)` then `hue-rotate(180deg)`, so the inverse
+ * applies `hue-rotate(-180deg)` then the algebraic inverse of `invert(93%)`.
+ */
+export const reverseDarkModeFilter = (color: string, enable = true): string => {
+  if (!enable) {
+    return color;
+  }
+
+  const cached = REVERSE_DARK_MODE_COLORS_CACHE?.get(color);
+  if (cached) {
+    return cached;
+  }
+
+  const tc = tinycolor(color);
+  const alpha = tc.getAlpha();
+
+  const rgb = tc.toRgb();
+  const unrotated = cssHueRotateUnclamped(
+    rgb.r,
+    rgb.g,
+    rgb.b,
+    -DARK_MODE_HUE_ROTATE_DEGREES as Degrees,
+  );
+  const uninverted = cssInvertInverse(
+    unrotated.r,
+    unrotated.g,
+    unrotated.b,
+    DARK_MODE_INVERT_PERCENT,
+  );
+
+  const result = rgbToHex(uninverted.r, uninverted.g, uninverted.b, alpha);
+
+  if (REVERSE_DARK_MODE_COLORS_CACHE) {
+    REVERSE_DARK_MODE_COLORS_CACHE.set(color, result);
   }
 
   return result;

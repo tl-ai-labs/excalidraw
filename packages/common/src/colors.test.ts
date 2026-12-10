@@ -1,6 +1,9 @@
+import tinycolor from "tinycolor2";
+
 import {
   applyDarkModeFilter,
   COLOR_PALETTE,
+  reverseDarkModeFilter,
   rgbToHex,
 } from "@excalidraw/common";
 
@@ -210,6 +213,106 @@ describe("applyDarkModeFilter", () => {
     it("returns same result for same input (cached)", () => {
       const result1 = applyDarkModeFilter("#ff0000");
       const result2 = applyDarkModeFilter("#ff0000");
+      expect(result1).toBe(result2);
+    });
+  });
+});
+
+describe("reverseDarkModeFilter", () => {
+  const maxChannelDiff = (hexA: string, hexB: string) => {
+    const a = tinycolor(hexA).toRgb();
+    const b = tinycolor(hexB).toRgb();
+    return Math.max(
+      Math.abs(a.r - b.r),
+      Math.abs(a.g - b.g),
+      Math.abs(a.b - b.b),
+    );
+  };
+
+  it("returns color unchanged when disabled", () => {
+    expect(reverseDarkModeFilter("#d3d3d3", false)).toBe("#d3d3d3");
+  });
+
+  describe("round-trip with applyDarkModeFilter", () => {
+    it("round-trips black, white, and palette black exactly", () => {
+      expect(reverseDarkModeFilter(applyDarkModeFilter("#000000"))).toBe(
+        "#000000",
+      );
+      expect(reverseDarkModeFilter(applyDarkModeFilter("#ffffff"))).toBe(
+        "#ffffff",
+      );
+      expect(
+        reverseDarkModeFilter(applyDarkModeFilter(COLOR_PALETTE.black)),
+      ).toBe(COLOR_PALETTE.black);
+    });
+
+    it("round-trips arbitrary non-clamped colors within integer rounding tolerance", () => {
+      const colors = [
+        "#445566",
+        "#887766",
+        "#336655",
+        "#9966aa",
+        "#aa8844",
+        "#558899",
+        "#707070",
+        "#c0a0b0",
+        ...COLOR_PALETTE.gray,
+        ...COLOR_PALETTE.blue,
+        ...COLOR_PALETTE.green,
+        ...COLOR_PALETTE.bronze,
+      ];
+
+      for (const color of colors) {
+        const dark = applyDarkModeFilter(color);
+        const recovered = reverseDarkModeFilter(dark);
+        expect(maxChannelDiff(color, recovered)).toBeLessThanOrEqual(2);
+      }
+    });
+
+    it("re-applies to the same on-screen dark-mode color for every COLOR_PALETTE entry", () => {
+      const allPaletteColors: string[] = [
+        COLOR_PALETTE.black,
+        COLOR_PALETTE.white,
+        ...COLOR_PALETTE.gray,
+        ...COLOR_PALETTE.red,
+        ...COLOR_PALETTE.pink,
+        ...COLOR_PALETTE.grape,
+        ...COLOR_PALETTE.violet,
+        ...COLOR_PALETTE.blue,
+        ...COLOR_PALETTE.cyan,
+        ...COLOR_PALETTE.teal,
+        ...COLOR_PALETTE.green,
+        ...COLOR_PALETTE.yellow,
+        ...COLOR_PALETTE.orange,
+        ...COLOR_PALETTE.bronze,
+      ];
+
+      for (const color of allPaletteColors) {
+        const screenColor = applyDarkModeFilter(color);
+        const recovered = reverseDarkModeFilter(screenColor);
+        const reRendered = applyDarkModeFilter(recovered);
+        expect(maxChannelDiff(screenColor, reRendered)).toBeLessThanOrEqual(2);
+      }
+    });
+  });
+
+  describe("alpha preservation and clamping", () => {
+    it("preserves alpha channel", () => {
+      const dark = applyDarkModeFilter("rgba(30, 30, 30, 0.5)");
+      const recovered = reverseDarkModeFilter(dark);
+      expect(recovered).toBe("#1e1e1e80");
+    });
+
+    it("clamps out-of-range dark-mode inputs to valid hex", () => {
+      expect(reverseDarkModeFilter("#000000")).toBe("#ffffff");
+      expect(reverseDarkModeFilter("#ffffff")).toBe("#000000");
+    });
+  });
+
+  describe("caching", () => {
+    it("returns same result for same input (cached)", () => {
+      const result1 = reverseDarkModeFilter("#d3d3d3");
+      const result2 = reverseDarkModeFilter("#d3d3d3");
       expect(result1).toBe(result2);
     });
   });
