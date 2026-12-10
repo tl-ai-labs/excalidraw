@@ -184,17 +184,99 @@ describe("lasso reselection", () => {
 
     Keyboard.withModifierKeys({ ctrl: true, alt: true }, () => {
       mouse.downAt(110, 50);
-      mouse.moveTo(50, -20);
+      mouse.moveTo(110, -20);
 
       expect(h.app.lassoTrail.hasCurrentTrail).toBe(true);
 
-      mouse.moveTo(-20, 50);
-      mouse.moveTo(50, 120);
+      mouse.moveTo(-20, -20);
+      mouse.moveTo(-20, 120);
+      mouse.moveTo(110, 120);
       mouse.moveTo(110, 50);
       mouse.up();
     });
 
     assertSelectedElements([rectA.id]);
+  });
+});
+
+describe("lasso selection mode", () => {
+  const lassoPolygon = (points: [number, number][]) => {
+    const [startX, startY] = points[0];
+    mouse.downAt(startX, startY);
+    for (let i = 1; i < points.length; i++) {
+      mouse.moveTo(points[i][0], points[i][1]);
+    }
+    mouse.up();
+  };
+
+  it("should not select a partially touched rectangle in Wrap (contain) mode, but should select it when fully enclosed", async () => {
+    await render(
+      <Excalidraw
+        initialData={{ appState: { boxSelectionMode: "contain" } }}
+      />,
+    );
+
+    const rect = API.createElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    });
+    API.setElements([rect]);
+    act(() => {
+      h.app.setActiveTool({ type: "lasso" });
+    });
+
+    // Clip only the top-left corner of the rectangle
+    lassoPolygon([
+      [-20, -20],
+      [30, -20],
+      [30, 30],
+      [-20, 30],
+      [-20, -20],
+    ]);
+    assertSelectedElements([]);
+
+    // Fully enclose the rectangle
+    lassoPolygon([
+      [-20, -20],
+      [120, -20],
+      [120, 120],
+      [-20, 120],
+      [-20, -20],
+    ]);
+    assertSelectedElements([rect.id]);
+  });
+
+  it("should select a partially touched rectangle in Overlap mode", async () => {
+    await render(
+      <Excalidraw
+        initialData={{ appState: { boxSelectionMode: "overlap" } }}
+      />,
+    );
+
+    const rect = API.createElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    });
+    API.setElements([rect]);
+    act(() => {
+      h.app.setActiveTool({ type: "lasso" });
+    });
+
+    // Same corner-clipping lasso selects the rectangle in Overlap mode
+    lassoPolygon([
+      [-20, -20],
+      [30, -20],
+      [30, 30],
+      [-20, 30],
+      [-20, -20],
+    ]);
+    assertSelectedElements([rect.id]);
   });
 });
 
