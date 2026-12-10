@@ -2,6 +2,7 @@ import {
   CaptureUpdateAction,
   getSceneVersion,
   restoreElements,
+  restorePages,
   zoomToFitBounds,
   reconcileElements,
 } from "@excalidraw/excalidraw";
@@ -39,6 +40,7 @@ import type {
 import type { ImportedDataState } from "@excalidraw/excalidraw/data/types";
 import type {
   ExcalidrawElement,
+  ExcalidrawPage,
   FileId,
   InitializedExcalidrawImageElement,
   OrderedExcalidrawElement,
@@ -146,6 +148,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
 
   private socketInitializationTimer?: number;
   private lastBroadcastedOrReceivedSceneVersion: number = -1;
+  private lastBroadcastedPagesHash: string = "";
   private collaborators = new Map<SocketId, Collaborator>();
   /** the socket ids of the users following the current user */
   private followedBy = new Set<SocketId>();
@@ -423,6 +426,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
 
   private destroySocketClient = (opts?: { isUnload: boolean }) => {
     this.lastBroadcastedOrReceivedSceneVersion = -1;
+    this.lastBroadcastedPagesHash = "";
     this.portal.close();
     this.fileManager.reset();
     this.followedBy = new Set();
@@ -560,12 +564,14 @@ class Collab extends PureComponent<CollabProps, CollabState> {
       // when joining existing room, don't merge it with current scene data
       this.excalidrawAPI.resetScene();
     } else {
-      const elements = this.excalidrawAPI.getSceneElements().map((element) => {
-        if (isImageElement(element) && element.status === "saved") {
-          return newElementWith(element, { status: "pending" });
-        }
-        return element;
-      });
+      const elements = this.excalidrawAPI
+        .getAllSceneElements()
+        .map((element) => {
+          if (isImageElement(element) && element.status === "saved") {
+            return newElementWith(element, { status: "pending" });
+          }
+          return element;
+        });
       // remove deleted elements from elements array to ensure we don't
       // expose potentially sensitive user data in case user manually deletes
       // existing elements (or clears scene), which would otherwise be persisted
@@ -610,10 +616,14 @@ class Collab extends PureComponent<CollabProps, CollabState> {
               >(decryptedData.payload.elements);
               const reconciledElements =
                 this._reconcileElements(remoteElements);
-              this.handleRemoteSceneUpdate(reconciledElements);
+              const remotePages = decryptedData.payload.pages;
+              this.handleRemoteSceneUpdate(reconciledElements, remotePages);
               // noop if already resolved via init from firebase
               scenePromise.resolve({
                 elements: reconciledElements,
+                ...(remotePages
+                  ? { appState: { pages: restorePages(remotePages) } }
+                  : {}),
                 scrollToContent: true,
               });
             }
@@ -626,6 +636,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
                   decryptedData.payload.elements,
                 ),
               ),
+              decryptedData.payload.pages,
             );
             break;
           case WS_SUBTYPES.MOUSE_LOCATION: {
@@ -742,15 +753,30 @@ class Collab extends PureComponent<CollabProps, CollabState> {
       this.excalidrawAPI.resetScene();
 
       try {
-        const elements = await loadFromFirebase(
+        const loaded = await loadFromFirebase(
           roomLinkData.roomId,
           roomLinkData.roomKey,
           this.portal.socket,
         );
+        const elements = Array.isArray(loaded) ? loaded : loaded?.elements;
+        const remotePages = Array.isArray(loaded) ? undefined : loaded?.pages;
         if (elements) {
           this.setLastBroadcastedOrReceivedSceneVersion(
             getSceneVersion(elements),
           );
+          if (remotePages) {
+            const restoredPages = restorePages(remotePages);
+            this.lastBroadcastedPagesHash =
+              this.getPagesHashForCollab(restoredPages);
+            return {
+              elements,
+              appState: {
+                pages: restoredPages,
+                activePageId: restoredPages[0].id,
+              },
+              scrollToContent: true,
+            };
+          }
 
           return {
             elements,
@@ -818,11 +844,49 @@ class Collab extends PureComponent<CollabProps, CollabState> {
     });
   }, LOAD_IMAGES_TIMEOUT);
 
+  private getPagesHashForCollab = (pages: readonly ExcalidrawPage[]) => {
+    return JSON.stringify(pages.map(({ id, name }) => ({ id, name })));
+  };
+
+  private reconcileRemotePages = (
+    remotePages: readonly Pick<ExcalidrawPage, "id" | "name">[],
+  ) => {
+    const localAppState = this.excalidrawAPI.getAppState();
+    const localPagesById = new Map(
+      localAppState.pages.map((page) => [page.id, page]),
+    );
+    const restoredRemotePages = restorePages(remotePages).map((remotePage) => {
+      const localPage = localPagesById.get(remotePage.id);
+      if (!localPage) {
+        return remotePage;
+      }
+      return {
+        ...localPage,
+        name: remotePage.name,
+      };
+    });
+    const activePageStillExists = restoredRemotePages.some(
+      (p) => p.id === localAppState.activePageId,
+    );
+    this.lastBroadcastedPagesHash =
+      this.getPagesHashForCollab(restoredRemotePages);
+    return {
+      pages: restoredRemotePages,
+      activePageId: activePageStillExists
+        ? localAppState.activePageId
+        : restoredRemotePages[0].id,
+    };
+  };
+
   private handleRemoteSceneUpdate = (
     elements: ReconciledExcalidrawElement[],
+    remotePages?: readonly Pick<ExcalidrawPage, "id" | "name">[],
   ) => {
     this.excalidrawAPI.updateScene({
       elements,
+      ...(remotePages
+        ? { appState: this.reconcileRemotePages(remotePages) }
+        : {}),
       captureUpdate: CaptureUpdateAction.NEVER,
     });
 
@@ -969,13 +1033,21 @@ class Collab extends PureComponent<CollabProps, CollabState> {
   };
 
   broadcastElements = (elements: readonly OrderedExcalidrawElement[]) => {
-    if (
+    const pages = this.excalidrawAPI.getAppState().pages;
+    const pagesHash = this.getPagesHashForCollab(pages);
+    const elementsChanged =
       getSceneVersion(elements) >
-      this.getLastBroadcastedOrReceivedSceneVersion()
-    ) {
-      this.portal.broadcastScene(WS_SUBTYPES.UPDATE, elements, false);
+      this.getLastBroadcastedOrReceivedSceneVersion();
+    const pagesChanged =
+      this.lastBroadcastedPagesHash !== "" &&
+      pagesHash !== this.lastBroadcastedPagesHash;
+    if (elementsChanged || pagesChanged) {
+      this.portal.broadcastScene(WS_SUBTYPES.UPDATE, elements, false, pages);
       this.lastBroadcastedOrReceivedSceneVersion = getSceneVersion(elements);
+      this.lastBroadcastedPagesHash = pagesHash;
       this.queueBroadcastAllElements();
+    } else if (this.lastBroadcastedPagesHash === "") {
+      this.lastBroadcastedPagesHash = pagesHash;
     }
   };
 
@@ -985,11 +1057,14 @@ class Collab extends PureComponent<CollabProps, CollabState> {
   };
 
   queueBroadcastAllElements = throttle(() => {
+    const pages = this.excalidrawAPI.getAppState().pages;
     this.portal.broadcastScene(
       WS_SUBTYPES.UPDATE,
       this.excalidrawAPI.getSceneElementsIncludingDeleted(),
       true,
+      pages,
     );
+    this.lastBroadcastedPagesHash = this.getPagesHashForCollab(pages);
     const currentVersion = this.getLastBroadcastedOrReceivedSceneVersion();
     const newVersion = Math.max(
       currentVersion,

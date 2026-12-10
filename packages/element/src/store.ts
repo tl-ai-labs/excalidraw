@@ -209,6 +209,22 @@ export class Store {
   }
 
   /**
+   * Resets the store snapshot to match the provided elements and appState
+   * without emitting any durable or ephemeral increments (e.g., on page switch).
+   */
+  public syncSnapshot(
+    elements: SceneElementsMap,
+    appState: AppState | ObservedAppState,
+  ): void {
+    this.snapshot = StoreSnapshot.empty().maybeClone(
+      CaptureUpdateAction.NEVER,
+      elements,
+      appState,
+    );
+    this.scheduledMacroActions = new Set();
+  }
+
+  /**
    * Performs delta & change calculation and emits a durable increment.
    *
    * @emits StoreIncrement.

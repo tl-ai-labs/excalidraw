@@ -2,6 +2,7 @@ import { Emitter } from "@excalidraw/common";
 
 import {
   CaptureUpdateAction,
+  DEFAULT_PAGE_ID,
   StoreChange,
   StoreDelta,
 } from "@excalidraw/element";
@@ -99,8 +100,28 @@ export class History {
     [HistoryChangedEvent]
   >();
 
-  public readonly undoStack: HistoryDelta[] = [];
-  public readonly redoStack: HistoryDelta[] = [];
+  private activePageId: string = DEFAULT_PAGE_ID;
+  private pageStacks = new Map<
+    string,
+    { undoStack: HistoryDelta[]; redoStack: HistoryDelta[] }
+  >([[DEFAULT_PAGE_ID, { undoStack: [], redoStack: [] }]]);
+
+  private getActiveStacks() {
+    let stacks = this.pageStacks.get(this.activePageId);
+    if (!stacks) {
+      stacks = { undoStack: [], redoStack: [] };
+      this.pageStacks.set(this.activePageId, stacks);
+    }
+    return stacks;
+  }
+
+  public get undoStack(): HistoryDelta[] {
+    return this.getActiveStacks().undoStack;
+  }
+
+  public get redoStack(): HistoryDelta[] {
+    return this.getActiveStacks().redoStack;
+  }
 
   public get isUndoStackEmpty() {
     return this.undoStack.length === 0;
@@ -112,9 +133,29 @@ export class History {
 
   constructor(private readonly store: Store) {}
 
+  public setActivePageId(pageId: string) {
+    if (this.activePageId === pageId) {
+      return;
+    }
+    this.activePageId = pageId;
+    this.getActiveStacks();
+    this.onHistoryChangedEmitter.trigger(
+      new HistoryChangedEvent(this.isUndoStackEmpty, this.isRedoStackEmpty),
+    );
+  }
+
+  public clearPage(pageId: string) {
+    this.pageStacks.delete(pageId);
+    if (this.activePageId === pageId) {
+      this.onHistoryChangedEmitter.trigger(
+        new HistoryChangedEvent(this.isUndoStackEmpty, this.isRedoStackEmpty),
+      );
+    }
+  }
+
   public clear() {
-    this.undoStack.length = 0;
-    this.redoStack.length = 0;
+    this.pageStacks.clear();
+    this.pageStacks.set(this.activePageId, { undoStack: [], redoStack: [] });
   }
 
   /**

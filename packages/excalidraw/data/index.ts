@@ -9,7 +9,11 @@ import {
   arrayToMap,
 } from "@excalidraw/common";
 
-import { getNonDeletedElements } from "@excalidraw/element";
+import {
+  DEFAULT_PAGE_ID,
+  filterElementsByPage,
+  getNonDeletedElements,
+} from "@excalidraw/element";
 
 import { isFrameLikeElement } from "@excalidraw/element";
 
@@ -48,10 +52,22 @@ export type ExportedElements = readonly NonDeletedExcalidrawElement[] & {
 
 export const prepareElementsForExport = (
   allElements: readonly ExcalidrawElement[],
-  { selectedElementIds }: Pick<AppState, "selectedElementIds">,
+  {
+    selectedElementIds,
+    activePageId,
+    pages,
+  }: Pick<AppState, "selectedElementIds"> &
+    Partial<Pick<AppState, "activePageId" | "pages">>,
   exportSelectionOnly: boolean,
 ) => {
-  const elements = getNonDeletedElements(allElements);
+  const nonDeleted = getNonDeletedElements(allElements);
+  const defaultPageId = pages?.some((p) => p.id === DEFAULT_PAGE_ID)
+    ? DEFAULT_PAGE_ID
+    : pages?.[0]?.id ?? DEFAULT_PAGE_ID;
+  const elements =
+    activePageId !== undefined
+      ? filterElementsByPage(nonDeleted, activePageId, defaultPageId)
+      : nonDeleted;
   const elementsMap = arrayToMap(elements);
 
   const isExportingSelection =

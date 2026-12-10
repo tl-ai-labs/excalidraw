@@ -277,6 +277,8 @@ const getRelevantAppStateProps = (
   isCropping: appState.isCropping,
   croppingElementId: appState.croppingElementId,
   searchMatches: appState.searchMatches,
+  activePageId: appState.activePageId,
+  pages: appState.pages,
   activeLockedId: appState.activeLockedId,
   hoveredElementIds: appState.hoveredElementIds,
   frameRendering: appState.frameRendering,

@@ -21,6 +21,7 @@ import type {
   NonDeleted,
   TextAlign,
   ExcalidrawElement,
+  ExcalidrawPage,
   GroupId,
   ExcalidrawBindableElement,
   ExcalidrawArrowElement,
@@ -252,6 +253,8 @@ export type InteractiveCanvasAppState = Readonly<
     croppingElementId: AppState["croppingElementId"];
     // Search matches
     searchMatches: AppState["searchMatches"];
+    activePageId: AppState["activePageId"];
+    pages: AppState["pages"];
     activeLockedId: AppState["activeLockedId"];
     // Non-used but needed in binding highlight arrow overdraw
     hoveredElementIds: AppState["hoveredElementIds"];
@@ -588,6 +591,10 @@ export interface AppState {
   /** user-customized font-picker top picks (pinned via drag & drop from the
    * font picker popup). `null` means no customization (defaults are used) */
   fontTopPicks: readonly FontFamilyValues[] | null;
+  /** ordered list of pages in the drawing */
+  pages: readonly ExcalidrawPage[];
+  /** id of the currently active page */
+  activePageId: string;
 }
 
 export type SearchMatch = {
@@ -1231,6 +1238,11 @@ export type AppClassProperties = {
   id: App["id"];
   onInsertElements: App["onInsertElements"];
   onExportImage: App["onExportImage"];
+  addPage: App["addPage"];
+  switchPage: App["switchPage"];
+  renamePage: App["renamePage"];
+  reorderPages: App["reorderPages"];
+  deletePage: App["deletePage"];
   viewport: App["viewport"];
   addFiles: App["addFiles"];
   addElementsFromPasteOrLibrary: App["addElementsFromPasteOrLibrary"];
@@ -1423,6 +1435,12 @@ export interface ExcalidrawImperativeAPI {
     "select" | "add" | "remove" | "clear"
   >;
   getSceneElements: InstanceType<typeof App>["getSceneElements"];
+  getAllSceneElements: InstanceType<typeof App>["getAllSceneElements"];
+  addPage: InstanceType<typeof App>["addPage"];
+  switchPage: InstanceType<typeof App>["switchPage"];
+  renamePage: InstanceType<typeof App>["renamePage"];
+  reorderPages: InstanceType<typeof App>["reorderPages"];
+  deletePage: InstanceType<typeof App>["deletePage"];
   getAppState: () => InstanceType<typeof App>["state"];
   getFiles: () => InstanceType<typeof App>["files"];
   getName: InstanceType<typeof App>["getName"];

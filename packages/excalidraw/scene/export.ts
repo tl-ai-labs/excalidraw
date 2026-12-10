@@ -20,6 +20,8 @@ import {
 import { getCommonBounds, getElementAbsoluteCoords } from "@excalidraw/element";
 
 import {
+  DEFAULT_PAGE_ID,
+  filterElementsByPage,
   getInitializedImageElements,
   getLineWidth,
   getNonDeletedElements,
@@ -568,7 +570,7 @@ const configExportDimension = async ({
   // deleted ones. The type contract requires non-deleted elements already,
   // but types alone don't protect JS consumers passing raw scene data.
   // These are also what SVG export embeds (`embedScene`).
-  const elements = getNonDeletedElements(
+  const rawElements = getNonDeletedElements(
     restoreElements(data.elements, null, { deleteInvisibleElements: true }),
   );
 
@@ -582,6 +584,14 @@ const configExportDimension = async ({
     cleanAppStateForExport(data.appState ?? {}),
     null,
   );
+
+  const defaultPageId = appState.pages.some((p) => p.id === DEFAULT_PAGE_ID)
+    ? DEFAULT_PAGE_ID
+    : appState.pages[0]?.id ?? DEFAULT_PAGE_ID;
+  const elements =
+    data.appState?.activePageId !== undefined
+      ? filterElementsByPage(rawElements, appState.activePageId, defaultPageId)
+      : rawElements;
 
   const theme = cfg.theme ?? THEME.LIGHT;
 
@@ -1316,13 +1326,27 @@ const exportToBlob = async (
           return reject(new Error("couldn't export to blob"));
         }
         if (opts.type === "png" && opts.config?.embedScene) {
+          const restoredForEmbed = restoreElements(data.elements, null);
+          const defaultPageIdForEmbed = data.appState?.pages?.some(
+            (p) => p.id === DEFAULT_PAGE_ID,
+          )
+            ? DEFAULT_PAGE_ID
+            : data.appState?.pages?.[0]?.id ?? DEFAULT_PAGE_ID;
+          const elementsForEmbed =
+            data.appState?.activePageId !== undefined
+              ? filterElementsByPage(
+                  restoredForEmbed,
+                  data.appState.activePageId,
+                  defaultPageIdForEmbed,
+                )
+              : restoredForEmbed;
           blob = await encodePngMetadata({
             blob,
             metadata: serializeAsJSON(
               // NOTE as long as we're using the Scene hack, we need to ensure
               // we pass the original, uncloned elements when serializing
               // so that we keep ids stable (restoring keeps the ids)
-              restoreElements(data.elements, null),
+              elementsForEmbed,
               data.appState ?? {},
               data.files || {},
               "local",

@@ -5,7 +5,10 @@ import { newElementWith } from "@excalidraw/element";
 import throttle from "lodash.throttle";
 
 import type { UserIdleState } from "@excalidraw/common";
-import type { OrderedExcalidrawElement } from "@excalidraw/element/types";
+import type {
+  ExcalidrawPage,
+  OrderedExcalidrawElement,
+} from "@excalidraw/element/types";
 import type {
   OnUserFollowedPayload,
   SocketId,
@@ -51,6 +54,7 @@ class Portal {
         WS_SUBTYPES.INIT,
         this.collab.getSceneElementsIncludingDeleted(),
         /* syncAll */ true,
+        this.collab.excalidrawAPI.getAppState().pages,
       );
     });
     this.socket.on("room-user-change", (clients: SocketId[]) => {
@@ -143,6 +147,7 @@ class Portal {
     updateType: WS_SUBTYPES.INIT | WS_SUBTYPES.UPDATE,
     elements: readonly OrderedExcalidrawElement[],
     syncAll: boolean,
+    pages?: readonly ExcalidrawPage[],
   ) => {
     if (updateType === WS_SUBTYPES.INIT && !syncAll) {
       throw new Error("syncAll must be true when sending SCENE.INIT");
@@ -167,6 +172,9 @@ class Portal {
       type: updateType,
       payload: {
         elements: syncableElements,
+        ...(pages
+          ? { pages: pages.map(({ id, name }) => ({ id, name })) }
+          : {}),
       },
     };
 

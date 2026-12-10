@@ -40,6 +40,13 @@ import type {
   SameType,
 } from "@excalidraw/common/utility-types";
 
+import {
+  DEFAULT_PAGE_ID,
+  filterElementsByPage,
+  isElementOnPage,
+  stampElementPageId,
+} from "./pages";
+
 import type { AppState } from "../../excalidraw/types";
 
 type SceneStateCallback = () => void;
@@ -112,6 +119,14 @@ export class Scene {
 
   private callbacks: Set<SceneStateCallback> = new Set();
 
+  private activePageId: string = DEFAULT_PAGE_ID;
+  private defaultPageId: string = DEFAULT_PAGE_ID;
+
+  private allElements: readonly OrderedExcalidrawElement[] = [];
+  private allElementsMap = toBrandedType<SceneElementsMap>(new Map());
+  private allNonDeletedElements: readonly Ordered<NonDeletedExcalidrawElement>[] =
+    [];
+
   private nonDeletedElements: readonly Ordered<NonDeletedExcalidrawElement>[] =
     [];
   private nonDeletedElementsMap = toBrandedType<NonDeletedSceneElementsMap>(
@@ -142,6 +157,63 @@ export class Scene {
 
   getSceneNonce() {
     return this.sceneNonce;
+  }
+
+  getActivePageId() {
+    return this.activePageId;
+  }
+
+  getDefaultPageId() {
+    return this.defaultPageId;
+  }
+
+  setDefaultPageId(pageId: string) {
+    if (this.defaultPageId === pageId) {
+      return;
+    }
+    this.defaultPageId = pageId;
+    this.rebuildActivePageViews();
+    this.selectedElementsCache.selectedElementIds = null;
+    this.selectedElementsCache.elements = null;
+    this.selectedElementsCache.cache.clear();
+  }
+
+  setActivePageId(pageId: string) {
+    if (this.activePageId === pageId) {
+      return;
+    }
+    this.activePageId = pageId;
+    this.rebuildActivePageViews();
+    this.selectedElementsCache.selectedElementIds = null;
+    this.selectedElementsCache.elements = null;
+    this.selectedElementsCache.cache.clear();
+    this.triggerUpdate();
+  }
+
+  getAllElementsIncludingDeleted() {
+    return this.allElements;
+  }
+
+  getAllElementsMapIncludingDeleted() {
+    return this.allElementsMap;
+  }
+
+  getAllNonDeletedElements() {
+    return this.allNonDeletedElements;
+  }
+
+  getElementsForPage(pageId: string): readonly OrderedExcalidrawElement[] {
+    return filterElementsByPage(this.allElements, pageId, this.defaultPageId);
+  }
+
+  getNonDeletedElementsForPage(
+    pageId: string,
+  ): readonly Ordered<NonDeletedExcalidrawElement>[] {
+    return filterElementsByPage(
+      this.allNonDeletedElements,
+      pageId,
+      this.defaultPageId,
+    );
   }
 
   getNonDeletedElementsMap() {
@@ -268,21 +340,13 @@ export class Scene {
     return didChange;
   }
 
-  replaceAllElements(
-    nextElements: ElementsMapOrArray,
-    options?: {
-      skipValidation?: true;
-    },
-  ) {
-    // we do trust the insertion order on the map, though maybe we shouldn't and should prefer order defined by fractional indices
-    const _nextElements = toArray(nextElements);
+  private rebuildActivePageViews() {
+    const activeElements = this.allElements.filter((element) =>
+      isElementOnPage(element, this.activePageId, this.defaultPageId),
+    );
     const nextFrameLikes: ExcalidrawFrameLikeElement[] = [];
 
-    if (!options?.skipValidation) {
-      validateIndicesThrottled(_nextElements);
-    }
-
-    this.elements = syncInvalidIndices(_nextElements);
+    this.elements = activeElements;
     this.elementsMap.clear();
     this.elements.forEach((element) => {
       if (isFrameLikeElement(element)) {
@@ -296,8 +360,68 @@ export class Scene {
 
     this.frames = nextFrameLikes;
     this.nonDeletedFramesLikes = getNonDeletedElements(this.frames).elements;
+  }
 
+  replaceAllPagesElements(
+    nextElements: ElementsMapOrArray,
+    options?: {
+      skipValidation?: true;
+    },
+  ) {
+    // we do trust the insertion order on the map, though maybe we shouldn't and should prefer order defined by fractional indices
+    const _nextElements = toArray(nextElements);
+
+    if (!options?.skipValidation) {
+      validateIndicesThrottled(_nextElements);
+    }
+
+    this.allElements = syncInvalidIndices(_nextElements);
+    this.allElementsMap.clear();
+    this.allElements.forEach((element) => {
+      this.allElementsMap.set(element.id, element);
+    });
+    this.allNonDeletedElements = getNonDeletedElements(
+      this.allElements,
+    ).elements;
+
+    this.rebuildActivePageViews();
     this.triggerUpdate();
+  }
+
+  replaceAllElements(
+    nextElements: ElementsMapOrArray,
+    options?: {
+      skipValidation?: true;
+    },
+  ) {
+    const _nextElements = toArray(nextElements);
+    const stampedActiveElements = _nextElements.map((element) =>
+      element.pageId === undefined && this.activePageId !== this.defaultPageId
+        ? stampElementPageId(element, this.activePageId, this.defaultPageId)
+        : element,
+    );
+
+    const otherPageElements = this.allElements.filter(
+      (element) =>
+        !isElementOnPage(element, this.activePageId, this.defaultPageId),
+    );
+
+    if (otherPageElements.length === 0) {
+      this.replaceAllPagesElements(stampedActiveElements, options);
+      return;
+    }
+
+    if (!options?.skipValidation) {
+      validateIndicesThrottled(stampedActiveElements);
+    }
+
+    const activeIds = new Set(stampedActiveElements.map((el) => el.id));
+    const mergedElements = [
+      ...otherPageElements.filter((el) => !activeIds.has(el.id)),
+      ...stampedActiveElements,
+    ];
+
+    this.replaceAllPagesElements(mergedElements, { skipValidation: true });
   }
 
   triggerUpdate() {
@@ -324,6 +448,9 @@ export class Scene {
   }
 
   destroy() {
+    this.allElements = [];
+    this.allNonDeletedElements = [];
+    this.allElementsMap.clear();
     this.elements = [];
     this.nonDeletedElements = [];
     this.nonDeletedFramesLikes = [];
@@ -356,6 +483,19 @@ export class Scene {
       throw new Error(
         "insertElementAtIndex can only be called with index >= 0",
       );
+    }
+
+    for (const element of elements) {
+      if (this.activePageId !== this.defaultPageId) {
+        if (element.pageId !== this.activePageId) {
+          (element as Mutable<ExcalidrawElement>).pageId = this.activePageId;
+        }
+      } else if (
+        element.pageId != null &&
+        element.pageId !== this.defaultPageId
+      ) {
+        delete (element as Mutable<ExcalidrawElement>).pageId;
+      }
     }
 
     const nextElements = [
@@ -433,7 +573,8 @@ export class Scene {
 
     if (
       // skip if the element is not in the scene (i.e. selection)
-      this.elementsMap.has(element.id) &&
+      (this.elementsMap.has(element.id) ||
+        this.allElementsMap.has(element.id)) &&
       // skip if the element's version hasn't changed, as mutateElement returned the same element
       prevVersion !== nextVersion &&
       options.informMutation

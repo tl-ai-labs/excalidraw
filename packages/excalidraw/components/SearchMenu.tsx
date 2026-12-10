@@ -12,6 +12,7 @@ import {
 
 import {
   getCommonBounds,
+  getElementPageId,
   isElementCompletelyInViewport,
 } from "@excalidraw/element";
 
@@ -197,6 +198,15 @@ export const SearchMenu = () => {
       const match = searchMatches.items[focusIndex];
 
       if (match) {
+        const matchPageId = getElementPageId(
+          match.element,
+          app.scene.getDefaultPageId(),
+        );
+        if (matchPageId !== app.state.activePageId) {
+          app.switchPage(matchPageId);
+          lastSceneNonceRef.current = app.scene.getSceneNonce();
+        }
+
         const zoomValue = app.state.zoom.value;
 
         const matchAsElement = newTextElement({
@@ -426,6 +436,8 @@ export const SearchMenu = () => {
         onItemClick={setFocusIndex}
         focusIndex={focusIndex}
         searchQuery={searchQuery}
+        pages={app.state.pages}
+        defaultPageId={app.scene.getDefaultPageId()}
       />
     </div>
   );
@@ -435,6 +447,7 @@ const ListItem = (props: {
   preview: SearchMatchItem["preview"];
   searchQuery: SearchQuery;
   highlighted: boolean;
+  pageName?: string;
   onClick?: () => void;
 }) => {
   const preview = [
@@ -468,6 +481,9 @@ const ListItem = (props: {
           <Fragment key={idx}>{idx === 2 ? <b>{text}</b> : text}</Fragment>
         ))}
       </div>
+      {props.pageName && (
+        <span className="layer-ui__result-item-page">{props.pageName}</span>
+      )}
     </div>
   );
 };
@@ -477,9 +493,20 @@ interface MatchListProps {
   onItemClick: (index: number) => void;
   focusIndex: number | null;
   searchQuery: SearchQuery;
+  pages: AppClassProperties["state"]["pages"];
+  defaultPageId: string;
 }
 
 const MatchListBase = (props: MatchListProps) => {
+  const showPageBadge = props.pages.length > 1;
+  const pageNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const page of props.pages) {
+      map.set(page.id, page.name);
+    }
+    return map;
+  }, [props.pages]);
+
   const frameNameMatches = useMemo(
     () =>
       props.matches.items.filter((match) => isFrameLikeElement(match.element)),
@@ -505,6 +532,16 @@ const MatchListBase = (props: MatchListProps) => {
               searchQuery={props.searchQuery}
               preview={searchMatch.preview}
               highlighted={index === props.focusIndex}
+              pageName={
+                showPageBadge
+                  ? pageNameById.get(
+                      getElementPageId(
+                        searchMatch.element,
+                        props.defaultPageId,
+                      ),
+                    )
+                  : undefined
+              }
               onClick={() => props.onItemClick(index)}
             />
           ))}
@@ -525,6 +562,16 @@ const MatchListBase = (props: MatchListProps) => {
               searchQuery={props.searchQuery}
               preview={searchMatch.preview}
               highlighted={index + frameNameMatches.length === props.focusIndex}
+              pageName={
+                showPageBadge
+                  ? pageNameById.get(
+                      getElementPageId(
+                        searchMatch.element,
+                        props.defaultPageId,
+                      ),
+                    )
+                  : undefined
+              }
               onClick={() => props.onItemClick(index + frameNameMatches.length)}
             />
           ))}
@@ -537,7 +584,8 @@ const MatchListBase = (props: MatchListProps) => {
 const areEqual = (prevProps: MatchListProps, nextProps: MatchListProps) => {
   return (
     prevProps.matches.nonce === nextProps.matches.nonce &&
-    prevProps.focusIndex === nextProps.focusIndex
+    prevProps.focusIndex === nextProps.focusIndex &&
+    prevProps.pages === nextProps.pages
   );
 };
 
@@ -800,7 +848,7 @@ const handleSearch = debounce(
       return;
     }
 
-    const elements = app.scene.getNonDeletedElements();
+    const elements = app.scene.getAllNonDeletedElements();
     const texts = elements.filter((el) =>
       isTextElement(el),
     ) as ExcalidrawTextElement[];
