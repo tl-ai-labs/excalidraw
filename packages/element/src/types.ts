@@ -250,6 +250,17 @@ export type NonDeleted<TElement extends ExcalidrawElement> = TElement & {
 
 export type NonDeletedExcalidrawElement = NonDeleted<ExcalidrawElement>;
 
+export type TextStyleRange = Readonly<{
+  /** inclusive UTF-16 code-unit start offset in `originalText` */
+  start: number;
+  /** exclusive UTF-16 code-unit end offset in `originalText` */
+  end: number;
+  /** text color (overrides `element.strokeColor`) */
+  color?: string;
+  /** highlight / background color behind the text */
+  backgroundColor?: string;
+}>;
+
 export type ExcalidrawTextElement = _ExcalidrawElementBase &
   Readonly<{
     type: "text";
@@ -288,6 +299,11 @@ export type ExcalidrawTextElement = _ExcalidrawElementBase &
      * so it survives midpoint insertion and other geometry changes.
      * */
     labelPosition?: number | null;
+    /**
+     * Optional per-range text color / highlight overrides, indexed by UTF-16
+     * code-unit offsets into `originalText`. Sorted, non-overlapping, coalesced.
+     */
+    styleRanges?: readonly TextStyleRange[] | null;
   }>;
 
 export type ExcalidrawBindableElement =

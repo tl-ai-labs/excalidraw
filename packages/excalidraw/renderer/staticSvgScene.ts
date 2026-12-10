@@ -6,6 +6,7 @@ import {
   THEME,
   DARK_THEME_FILTER,
   getFontFamilyString,
+  getFontString,
   isRTL,
   isTestEnv,
   getVerticalOffset,
@@ -25,7 +26,11 @@ import {
 } from "@excalidraw/element";
 import { LinearElementEditor } from "@excalidraw/element";
 import { getBoundTextElement, getContainerElement } from "@excalidraw/element";
-import { getLineHeightInPx } from "@excalidraw/element";
+import {
+  getLineHeightInPx,
+  getLineWidth,
+  getStyledTextLines,
+} from "@excalidraw/element";
 import {
   isArrowElement,
   isIframeLikeElement,
@@ -789,7 +794,6 @@ const renderElementToSvg = (
             offsetY || 0
           }) rotate(${degree} ${cx} ${cy})`,
         );
-        const lines = element.text.replace(/\r\n?/g, "\n").split("\n");
         const lineHeightPx = getLineHeightInPx(
           element.fontSize,
           element.lineHeight,
@@ -805,32 +809,126 @@ const renderElementToSvg = (
           element.fontSize,
           lineHeightPx,
         );
-        const direction = isRTL(element.text) ? "rtl" : "ltr";
+        const rtl = isRTL(element.text);
+        const direction = rtl ? "rtl" : "ltr";
         const textAnchor =
           element.textAlign === "center"
             ? "middle"
             : element.textAlign === "right" || direction === "rtl"
             ? "end"
             : "start";
-        for (let i = 0; i < lines.length; i++) {
-          const text = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
-          text.textContent = lines[i];
-          text.setAttribute("x", `${horizontalOffset}`);
-          text.setAttribute("y", `${i * lineHeightPx + verticalOffset}`);
-          text.setAttribute("font-family", getFontFamilyString(element));
-          text.setAttribute("font-size", `${element.fontSize}px`);
-          text.setAttribute(
-            "fill",
-            applyDarkModeFilter(
-              element.strokeColor,
-              renderConfig.theme === THEME.DARK,
-            ),
+        const isDark = renderConfig.theme === THEME.DARK;
+        const defaultFill = applyDarkModeFilter(element.strokeColor, isDark);
+
+        if (element.styleRanges?.length) {
+          const font = getFontString(element);
+          const styledLines = getStyledTextLines(
+            element.text,
+            element.originalText,
+            element.styleRanges,
           );
-          text.setAttribute("text-anchor", textAnchor);
-          text.setAttribute("style", "white-space: pre;");
-          text.setAttribute("direction", direction);
-          text.setAttribute("dominant-baseline", "alphabetic");
-          node.appendChild(text);
+
+          for (let i = 0; i < styledLines.length; i++) {
+            const { line, runs } = styledLines[i];
+            const lineY = i * lineHeightPx;
+
+            if (runs.some((run) => Boolean(run.backgroundColor))) {
+              const fullLineWidth = getLineWidth(
+                line.text,
+                font,
+                renderConfig.renderEnvironment,
+              );
+              const lineStartX =
+                element.textAlign === "center"
+                  ? (element.width - fullLineWidth) / 2
+                  : element.textAlign === "right"
+                  ? element.width - fullLineWidth
+                  : 0;
+
+              for (const run of runs) {
+                if (!run.backgroundColor) {
+                  continue;
+                }
+                const relStart = run.start - line.start;
+                const relEnd = run.end - line.start;
+                const prefixWidth =
+                  relStart > 0
+                    ? getLineWidth(
+                        line.text.slice(0, relStart),
+                        font,
+                        renderConfig.renderEnvironment,
+                      )
+                    : 0;
+                const endWidth = getLineWidth(
+                  line.text.slice(0, relEnd),
+                  font,
+                  renderConfig.renderEnvironment,
+                );
+                const runWidth = Math.max(0, endWidth - prefixWidth);
+                const runX = rtl
+                  ? lineStartX + fullLineWidth - endWidth
+                  : lineStartX + prefixWidth;
+
+                const rect = svgRoot.ownerDocument.createElementNS(
+                  SVG_NS,
+                  "rect",
+                );
+                rect.setAttribute("x", `${runX}`);
+                rect.setAttribute("y", `${lineY}`);
+                rect.setAttribute("width", `${runWidth}`);
+                rect.setAttribute("height", `${lineHeightPx}`);
+                rect.setAttribute(
+                  "fill",
+                  applyDarkModeFilter(run.backgroundColor, isDark),
+                );
+                node.appendChild(rect);
+              }
+            }
+
+            const text = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
+            text.setAttribute("x", `${horizontalOffset}`);
+            text.setAttribute("y", `${lineY + verticalOffset}`);
+            text.setAttribute("font-family", getFontFamilyString(element));
+            text.setAttribute("font-size", `${element.fontSize}px`);
+            text.setAttribute("fill", defaultFill);
+            text.setAttribute("text-anchor", textAnchor);
+            text.setAttribute("style", "white-space: pre;");
+            text.setAttribute("direction", direction);
+            text.setAttribute("dominant-baseline", "alphabetic");
+
+            for (const run of runs) {
+              const tspan = svgRoot.ownerDocument.createElementNS(
+                SVG_NS,
+                "tspan",
+              );
+              tspan.textContent = run.text;
+              tspan.setAttribute(
+                "fill",
+                run.color
+                  ? applyDarkModeFilter(run.color, isDark)
+                  : defaultFill,
+              );
+              text.appendChild(tspan);
+            }
+
+            node.appendChild(text);
+          }
+        } else {
+          const lines = element.text.replace(/\r\n?/g, "\n").split("\n");
+          for (let i = 0; i < lines.length; i++) {
+            const text = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
+            text.textContent = lines[i];
+            text.setAttribute("x", `${horizontalOffset}`);
+            text.setAttribute("y", `${i * lineHeightPx + verticalOffset}`);
+            text.setAttribute("font-family", getFontFamilyString(element));
+            text.setAttribute("font-size", `${element.fontSize}px`);
+            text.setAttribute("fill", defaultFill);
+            text.setAttribute("text-anchor", textAnchor);
+            text.setAttribute("style", "white-space: pre;");
+            text.setAttribute("direction", direction);
+            text.setAttribute("dominant-baseline", "alphabetic");
+            node.appendChild(text);
+          }
         }
 
         const g = maybeWrapNodesInFrameClipPath(

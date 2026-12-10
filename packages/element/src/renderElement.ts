@@ -58,7 +58,8 @@ import {
   getBoundTextMaxHeight,
   getBoundTextMaxWidth,
 } from "./textElement";
-import { getLineHeightInPx } from "./textMeasurements";
+import { getLineHeightInPx, getLineWidth } from "./textMeasurements";
+import { getStyledTextLines } from "./textStyleRanges";
 import {
   isTextElement,
   isLinearElement,
@@ -675,22 +676,15 @@ const drawElementOnCanvas = (
           context.canvas.setAttribute("dir", rtl ? "rtl" : "ltr");
         }
         withSavedContext(context, () => {
-          context.font = getFontString(element);
-          context.fillStyle = applyDarkModeFilter(
+          const font = getFontString(element);
+          const isDark = renderConfig.theme === THEME.DARK;
+          const defaultFillStyle = applyDarkModeFilter(
             element.strokeColor,
-            renderConfig.theme === THEME.DARK,
+            isDark,
           );
+          context.font = font;
+          context.fillStyle = defaultFillStyle;
           context.textAlign = element.textAlign as CanvasTextAlign;
-
-          // Canvas does not support multiline text by default
-          const lines = element.text.replace(/\r\n?/g, "\n").split("\n");
-
-          const horizontalOffset =
-            element.textAlign === "center"
-              ? element.width / 2
-              : element.textAlign === "right"
-              ? element.width
-              : 0;
 
           const lineHeightPx = getLineHeightInPx(
             element.fontSize,
@@ -703,12 +697,90 @@ const drawElementOnCanvas = (
             lineHeightPx,
           );
 
-          for (let index = 0; index < lines.length; index++) {
-            context.fillText(
-              lines[index],
-              horizontalOffset,
-              index * lineHeightPx + verticalOffset,
+          if (element.styleRanges?.length) {
+            const styledLines = getStyledTextLines(
+              element.text,
+              element.originalText,
+              element.styleRanges,
             );
+            context.textAlign = "left";
+
+            for (let index = 0; index < styledLines.length; index++) {
+              const { line, runs } = styledLines[index];
+              if (!runs.length) {
+                continue;
+              }
+              const lineY = index * lineHeightPx;
+              const fullLineWidth = getLineWidth(
+                line.text,
+                font,
+                renderConfig.renderEnvironment,
+              );
+              const lineStartX =
+                element.textAlign === "center"
+                  ? (element.width - fullLineWidth) / 2
+                  : element.textAlign === "right"
+                  ? element.width - fullLineWidth
+                  : 0;
+
+              const runPositions = runs.map((run) => {
+                const relStart = run.start - line.start;
+                const relEnd = run.end - line.start;
+                const prefixWidth =
+                  relStart > 0
+                    ? getLineWidth(
+                        line.text.slice(0, relStart),
+                        font,
+                        renderConfig.renderEnvironment,
+                      )
+                    : 0;
+                const endWidth = getLineWidth(
+                  line.text.slice(0, relEnd),
+                  font,
+                  renderConfig.renderEnvironment,
+                );
+                const runWidth = Math.max(0, endWidth - prefixWidth);
+                const runX = rtl
+                  ? lineStartX + fullLineWidth - endWidth
+                  : lineStartX + prefixWidth;
+                return { run, runX, runWidth };
+              });
+
+              for (const { run, runX, runWidth } of runPositions) {
+                if (run.backgroundColor) {
+                  context.fillStyle = applyDarkModeFilter(
+                    run.backgroundColor,
+                    isDark,
+                  );
+                  context.fillRect(runX, lineY, runWidth, lineHeightPx);
+                }
+              }
+
+              for (const { run, runX } of runPositions) {
+                context.fillStyle = run.color
+                  ? applyDarkModeFilter(run.color, isDark)
+                  : defaultFillStyle;
+                context.fillText(run.text, runX, lineY + verticalOffset);
+              }
+            }
+          } else {
+            // Canvas does not support multiline text by default
+            const lines = element.text.replace(/\r\n?/g, "\n").split("\n");
+
+            const horizontalOffset =
+              element.textAlign === "center"
+                ? element.width / 2
+                : element.textAlign === "right"
+                ? element.width
+                : 0;
+
+            for (let index = 0; index < lines.length; index++) {
+              context.fillText(
+                lines[index],
+                horizontalOffset,
+                index * lineHeightPx + verticalOffset,
+              );
+            }
           }
         });
         if (shouldTemporarilyAttach) {

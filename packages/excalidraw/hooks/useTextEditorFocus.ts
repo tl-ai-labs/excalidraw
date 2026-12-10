@@ -13,6 +13,64 @@ const getTextEditor = (ownerDocument: Document): HTMLTextAreaElement | null => {
   ) as HTMLTextAreaElement;
 };
 
+/**
+ * Maps a DOM `Selection` inside `root` (e.g. a contentEditable or text container)
+ * to UTF-16 character offsets `[start, end]` relative to `root.textContent`.
+ */
+export const getDomSelectionOffsets = (
+  root: Node,
+  selection: Selection | null,
+): CaretPosition | null => {
+  if (!selection || selection.rangeCount === 0) {
+    return null;
+  }
+  const range = selection.getRangeAt(0);
+  if (
+    !root.contains(range.startContainer) ||
+    !root.contains(range.endContainer)
+  ) {
+    return null;
+  }
+  const ownerDocument = root.ownerDocument ?? document;
+  const preRange = ownerDocument.createRange();
+  preRange.selectNodeContents(root);
+  preRange.setEnd(range.startContainer, range.startOffset);
+  const start = preRange.toString().length;
+
+  const endRange = ownerDocument.createRange();
+  endRange.selectNodeContents(root);
+  endRange.setEnd(range.endContainer, range.endOffset);
+  const end = endRange.toString().length;
+
+  return start <= end ? { start, end } : { start: end, end: start };
+};
+
+/**
+ * Returns the current selection range `[start, end]` (UTF-16 offsets into
+ * `originalText`) in the active WYSIWYG text editor, or `null` if none.
+ */
+export const getTextEditorSelection = (
+  ownerDocument: Document = document,
+): CaretPosition | null => {
+  const textEditor = getTextEditor(ownerDocument);
+  if (!textEditor) {
+    return null;
+  }
+  if (
+    typeof textEditor.selectionStart === "number" &&
+    typeof textEditor.selectionEnd === "number"
+  ) {
+    const start = Math.min(textEditor.selectionStart, textEditor.selectionEnd);
+    const end = Math.max(textEditor.selectionStart, textEditor.selectionEnd);
+    return { start, end };
+  }
+  const ownerWindow = ownerDocument.defaultView;
+  return getDomSelectionOffsets(
+    textEditor,
+    ownerWindow?.getSelection() ?? null,
+  );
+};
+
 // Utility functions for caret position management
 export const saveCaretPosition = (
   ownerDocument: Document = document,

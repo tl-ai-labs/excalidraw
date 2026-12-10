@@ -22,6 +22,7 @@ import type {
 } from "@excalidraw/element/types";
 
 import { alignActionsPredicate } from "../actions/actionAlign";
+import { getTextEditorSelection } from "../hooks/useTextEditorFocus";
 import {
   canChangeRoundness,
   canHaveArrowheads,
@@ -65,8 +66,22 @@ export const canChangeBackgroundColor = (
   appState: UIAppState,
   targetElements: ExcalidrawElement[],
   elementsMap: ElementsMap,
+  ownerDocument?: Document,
 ) => {
+  const hasPartialTextSelection = (() => {
+    if (!appState.editingTextElement) {
+      return false;
+    }
+    const selection = getTextEditorSelection(ownerDocument);
+    if (!selection || selection.start >= selection.end) {
+      return false;
+    }
+    const len = appState.editingTextElement.originalText.length;
+    return selection.start > 0 || selection.end < len;
+  })();
+
   return (
+    hasPartialTextSelection ||
     hasBackground(appState.activeTool.type) ||
     // a note's label (the target while editing it) has no fill, but a
     // background pick on it colors the note — so the picker stays available
@@ -126,6 +141,7 @@ export const getShapeActionPredicates = (
       appState,
       targetElements,
       elementsMap,
+      app.ownerDocument,
     ),
     fill:
       // bucket fill never renders transparent (it falls back to a real

@@ -41,6 +41,7 @@ import {
   newTextElement,
   refreshTextDimensions,
   updateBoundElements,
+  updateTextStyleRangesForTextEdit,
 } from "@excalidraw/element";
 
 import type { ArrowEndpoint } from "@excalidraw/element";
@@ -53,6 +54,7 @@ import type {
 } from "@excalidraw/element/types";
 
 import { actionTextAutoResize } from "../actions/actionTextAutoResize";
+import { getTextEditorSelection } from "../hooks/useTextEditorFocus";
 import { withBatchedUpdates } from "../reactUtils";
 import { isPointHittingTextAutoResizeHandle } from "../textAutoResizeHandle";
 import { scrollBoundsIntoView } from "../viewport";
@@ -187,6 +189,7 @@ export class AppText {
     const updateElement = (nextOriginalText: string, isDeleted: boolean) => {
       const latestTextElement =
         this.app.scene.getElement<ExcalidrawTextElement>(element.id);
+      const caretEndHint = getTextEditorSelection(this.app.ownerDocument)?.end;
 
       if (!latestTextElement || !isTextElement(latestTextElement)) {
         return;
@@ -220,9 +223,20 @@ export class AppText {
             return newElementWith(_element, stickyLayout.container);
           }
           if (_element.id === latestTextElement.id && isTextElement(_element)) {
+            const nextStyleRanges = _element.styleRanges?.length
+              ? updateTextStyleRangesForTextEdit(
+                  _element.styleRanges,
+                  _element.originalText,
+                  nextOriginalText,
+                  caretEndHint,
+                )
+              : undefined;
             return newElementWith(_element, {
               originalText: nextOriginalText,
               isDeleted: isDeleted ?? _element.isDeleted,
+              ...(_element.styleRanges?.length
+                ? { styleRanges: nextStyleRanges ?? null }
+                : {}),
               ...(stickyLayout?.text ??
                 // returns (wrapped) text and new dimensions
                 refreshTextDimensions(
