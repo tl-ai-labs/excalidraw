@@ -186,7 +186,12 @@ export const SelectedShapeActions = ({
       )}
 
       {predicates.verticalAlign && renderAction("changeVerticalAlign")}
-      {predicates.arrowheads && <>{renderAction("changeArrowhead")}</>}
+      {predicates.arrowheads && (
+        <>
+          {renderAction("changeArrowhead")}
+          {renderAction("changeArrowheadSize")}
+        </>
+      )}
 
       {predicates.opacity && renderAction("changeOpacity")}
 
@@ -321,7 +326,7 @@ const CombinedArrowProperties = ({
   container: HTMLDivElement | null;
   app: AppClassProperties;
 }) => {
-  if (!predicates.arrowType) {
+  if (!predicates.arrowheads) {
     return null;
   }
 
@@ -345,7 +350,11 @@ const CombinedArrowProperties = ({
             className={clsx("compact-action-button properties-trigger", {
               active: isOpen,
             })}
-            title={t("labels.arrowtypes")}
+            title={
+              predicates.arrowType
+                ? t("labels.arrowtypes")
+                : t("labels.arrowheads")
+            }
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -392,7 +401,14 @@ const CombinedArrowProperties = ({
             style={{ maxWidth: "13rem" }}
             onClose={() => {}}
           >
-            {renderAction("changeArrowProperties")}
+            {predicates.arrowType ? (
+              renderAction("changeArrowProperties")
+            ) : (
+              <div className="selected-shape-actions">
+                {renderAction("changeArrowhead")}
+                {renderAction("changeArrowheadSize")}
+              </div>
+            )}
           </PropertiesPopover>
         )}
       </Popover.Root>

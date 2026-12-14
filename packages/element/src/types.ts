@@ -372,6 +372,8 @@ export type ExcalidrawLinearElement = _ExcalidrawElementBase &
     points: readonly LocalPoint[];
     startBinding: FixedPointBinding | null;
     endBinding: FixedPointBinding | null;
+    /** Multiplier for both arrowheads. Omitted means the original size. */
+    arrowheadSize?: number;
     startArrowhead: Arrowhead | null;
     endArrowhead: Arrowhead | null;
   }>;

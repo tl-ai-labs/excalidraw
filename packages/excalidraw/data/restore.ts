@@ -39,6 +39,8 @@ import {
   calculateFixedPointForNonElbowArrowBinding,
   getNonDeletedElements,
   normalizeArrowhead,
+  normalizeArrowheadSize,
+  getArrowheadSizeProps,
   isPointInElement,
   isValidPolygon,
   projectFixedPointOntoDiagonal,
@@ -653,6 +655,7 @@ export const restoreElement = (
         endBinding: null,
         startArrowhead,
         endArrowhead,
+        ...getArrowheadSizeProps(element.arrowheadSize),
         points,
         x,
         y,
@@ -705,6 +708,7 @@ export const restoreElement = (
         ),
         startArrowhead,
         endArrowhead,
+        ...getArrowheadSizeProps(element.arrowheadSize),
         points,
         x: x ?? 0,
         y: y ?? 0,
@@ -1303,6 +1307,24 @@ export const restoreAppState = (
         : localValue !== undefined
         ? localValue
         : defaultValue;
+  }
+
+  const lineHeads =
+    appState.currentItemLineArrowheads ??
+    localAppState?.currentItemLineArrowheads;
+  if (lineHeads) {
+    nextAppState.currentItemLineArrowheads = {
+      start: normalizeArrowhead(lineHeads.start),
+      end: normalizeArrowhead(lineHeads.end),
+    };
+  }
+
+  const arrowheadSize =
+    appState.currentItemArrowheadSize ??
+    localAppState?.currentItemArrowheadSize;
+  if (arrowheadSize !== undefined) {
+    nextAppState.currentItemArrowheadSize =
+      normalizeArrowheadSize(arrowheadSize);
   }
 
   const boxSelectionMode =

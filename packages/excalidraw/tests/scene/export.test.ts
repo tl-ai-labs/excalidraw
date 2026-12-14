@@ -1,14 +1,17 @@
 import {
   applyDarkModeFilter,
+  arrayToMap,
   BOUND_TEXT_PADDING,
   FONT_FAMILY,
   FRAME_STYLE,
   THEME,
 } from "@excalidraw/common";
 
+import { getElementBounds, hitElementItself } from "@excalidraw/element";
 import { pointFrom } from "@excalidraw/math";
 
 import type {
+  ExcalidrawArrowElement,
   ExcalidrawTextElement,
   FractionalIndex,
   NonDeleted,
@@ -21,6 +24,7 @@ import { getDefaultAppState } from "../../appState";
 import * as staticSceneModule from "../../renderer/staticScene";
 import { exportScene } from "../../scene/export";
 
+import { restoreElements } from "../../data/restore";
 import { prepareElementsForExport } from "../../data";
 import {
   diamondFixture,
@@ -418,6 +422,82 @@ describe("exportToCanvas", () => {
       { willReadFrequently: true },
     ]);
     getContextSpy.mockRestore();
+  });
+});
+
+describe("arrowhead size", () => {
+  const restoreArrow = (width: number, arrowheadSize?: number) => {
+    const arrow = API.createElement({
+      type: "arrow",
+      x: 0,
+      y: 0,
+      width,
+      height: 0,
+      roughness: 0,
+      points: [pointFrom(0, 0), pointFrom(width, 0)],
+      endArrowhead: "bar",
+    });
+    return restoreElements(
+      [arrowheadSize === undefined ? arrow : { ...arrow, arrowheadSize }],
+      null,
+    )[0] as NonDeleted<ExcalidrawArrowElement>;
+  };
+
+  const exportPaths = async (arrow: NonDeleted<ExcalidrawArrowElement>) => {
+    const svg = await exportScene({
+      type: "svg",
+      data: { elements: [arrow], appState: {}, files: null },
+    });
+    return Array.from(svg.querySelectorAll("path"), (path) =>
+      path.getAttribute("d"),
+    );
+  };
+
+  it("preserves legacy SVG geometry and exports smaller restored heads", async () => {
+    const legacy = restoreArrow(100);
+    const small = restoreArrow(100, 0.5);
+    expect(legacy).not.toHaveProperty("arrowheadSize");
+    expect(small.arrowheadSize).toBe(0.5);
+    const original = await exportPaths(legacy);
+    expect(await exportPaths(restoreArrow(100, 1))).toEqual(original);
+    const scaled = await exportPaths(small);
+    // The last path starts at one outer end of the bar.
+    const barRadius = (paths: (string | null)[]) =>
+      Math.abs(Number(paths.at(-1)?.match(/^M\s*[\d.]+[ ,]+(-?[\d.]+)/)?.[1]));
+    expect(barRadius(original)).toBeCloseTo(15);
+    expect(barRadius(scaled)).toBeCloseTo(7.5);
+    expect(scaled[0]).toEqual(original[0]);
+  });
+
+  it("leaves legacy line heads hidden until sized", () => {
+    const arrow = restoreArrow(100);
+    const line = { ...arrow, type: "line" as const, polygon: false };
+    const [legacy] = restoreElements([line], null);
+    const [sized] = restoreElements([{ ...line, arrowheadSize: 0.5 }], null);
+    expect(getElementBounds(legacy, arrayToMap([legacy]))[3]).toBeCloseTo(0);
+    expect(getElementBounds(sized, arrayToMap([sized]))[3]).toBeCloseTo(7.5);
+  });
+
+  it("uses the fitted head for bounds and hit testing", () => {
+    for (const [size, height] of [
+      [1, 10],
+      [0.5, 5],
+      [1.5, 10],
+    ]) {
+      const element = restoreArrow(20, size);
+      const elementsMap = arrayToMap([element]);
+      const [, top, , bottom] = getElementBounds(element, elementsMap);
+      expect(top).toBeCloseTo(-height);
+      expect(bottom).toBeCloseTo(height);
+      expect(
+        hitElementItself({
+          element,
+          elementsMap,
+          point: pointFrom(20, 8),
+          threshold: 1,
+        }),
+      ).toBe(height === 10);
+    }
   });
 });
 

@@ -29,10 +29,10 @@ import type {
   Radians,
 } from "@excalidraw/math";
 import type { AppState } from "@excalidraw/excalidraw/types";
-import type { Mutable } from "@excalidraw/common/utility-types";
 
 import { ELBOW_ARROW_CORNER_RADIUS, generateRoughOptions } from "./shape";
 import { ShapeCache } from "./shape";
+import { normalizeArrowheadSize } from "./arrowheads";
 import { LinearElementEditor } from "./linearElementEditor";
 import { getBoundTextElement, getContainerElement } from "./textElement";
 import {
@@ -55,7 +55,6 @@ import { intersectElementWithLineSegment } from "./collision";
 import { elementOverlapsWithFrame, getContainingFrame } from "./frame";
 
 import type { Drawable, Op } from "roughjs/bin/core";
-import type { Point as RoughPoint } from "roughjs/bin/geometry";
 import type {
   Arrowhead,
   CardinalityArrowhead,
@@ -724,7 +723,12 @@ export const CARDINALITY_ZERO_CIRCLE_OFFSET = 1.5;
 export const CARDINALITY_ZERO_CIRCLE_SCALE = 0.8;
 
 /** @returns number in pixels */
-export const getArrowheadSize = (arrowhead: Arrowhead): number => {
+export const getArrowheadSize = (
+  arrowhead: Arrowhead,
+  scale?: number,
+): number => getBaseArrowheadSize(arrowhead) * normalizeArrowheadSize(scale);
+
+const getBaseArrowheadSize = (arrowhead: Arrowhead): number => {
   switch (arrowhead) {
     case "arrow":
       return 25;
@@ -1055,7 +1059,8 @@ export const getArrowheadPoints = (
   const nx = (x2 - x1) / distance;
   const ny = (y2 - y1) / distance;
 
-  const size = getArrowheadSize(arrowhead);
+  const scale = normalizeArrowheadSize(element.arrowheadSize);
+  const size = getArrowheadSize(arrowhead, Math.max(1, scale));
 
   let length = 0;
 
@@ -1089,6 +1094,9 @@ export const getArrowheadPoints = (
       ),
     );
   }
+  // Shrink the fitted head so even a short segment responds to a smaller
+  // setting. Larger heads must still respect the segment's clearance.
+  minSize *= Math.min(1, scale);
   const tx = x2 - nx * minSize * offsetMultiplier;
   const ty = y2 - ny * minSize * offsetMultiplier;
   const xs = tx - nx * minSize;
@@ -1163,29 +1171,6 @@ export const getArrowheadPoints = (
   return [tx, ty, x3, y3, x4, y4];
 };
 
-// TODO reuse shape.ts
-const generateLinearElementShape = (
-  element: ExcalidrawLinearElement,
-): Drawable => {
-  const generator = rough.generator();
-  const options = generateRoughOptions(element);
-
-  const method = (() => {
-    if (element.roundness) {
-      return "curve";
-    }
-    if (options.fill) {
-      return "polygon";
-    }
-    return "linearPath";
-  })();
-
-  return generator[method](
-    element.points as Mutable<LocalPoint>[] as RoughPoint[],
-    options,
-  );
-};
-
 const getLinearElementRotatedBounds = (
   element: ExcalidrawLinearElement,
   cx: number,
@@ -1220,10 +1205,12 @@ const getLinearElementRotatedBounds = (
     return coords;
   }
 
-  // first element is always the curve
-  const cachedShape = ShapeCache.get(element, null)?.[0];
-  const shape = cachedShape ?? generateLinearElementShape(element);
-  const ops = getCurvePathOps(shape);
+  // Include the fitted heads in visual bounds, keeping the shaft's rotation center.
+  const shapes = ShapeCache.generateElementShape(element, null);
+  const ops =
+    shapes.length === 1
+      ? getCurvePathOps(shapes[0])
+      : shapes.flatMap(getCurvePathOps);
   const transformXY = ([x, y]: GlobalPoint) =>
     pointRotateRads<GlobalPoint>(
       pointFrom(element.x + x, element.y + y),

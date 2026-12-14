@@ -96,6 +96,7 @@ type ElbowArrowState = {
   y: number;
   startBinding: FixedPointBinding | null;
   endBinding: FixedPointBinding | null;
+  arrowheadSize?: number;
   startArrowhead: Arrowhead | null;
   endArrowhead: Arrowhead | null;
 };
@@ -1490,12 +1491,16 @@ const getSimpleRoute = (
     firstLeg <=
       Math.max(
         ELBOW_ARROW_CORNER_RADIUS / 2,
-        arrow.startArrowhead ? getArrowheadSize(arrow.startArrowhead) : 0,
+        arrow.startArrowhead
+          ? getArrowheadSize(arrow.startArrowhead, arrow.arrowheadSize)
+          : 0,
       ) ||
     lastLeg <=
       Math.max(
         ELBOW_ARROW_CORNER_RADIUS / 2,
-        arrow.endArrowhead ? getArrowheadSize(arrow.endArrowhead) : 0,
+        arrow.endArrowhead
+          ? getArrowheadSize(arrow.endArrowhead, arrow.arrowheadSize)
+          : 0,
       )
   ) {
     return null;

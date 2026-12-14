@@ -131,6 +131,9 @@ export const mutateElement = <TElement extends Mutable<ExcalidrawElement>>(
   }
 
   if (
+    "arrowheadSize" in updates ||
+    "startArrowhead" in updates ||
+    "endArrowhead" in updates ||
     typeof updates.height !== "undefined" ||
     typeof updates.width !== "undefined" ||
     typeof fileId != "undefined" ||

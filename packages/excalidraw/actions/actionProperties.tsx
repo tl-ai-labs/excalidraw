@@ -43,7 +43,11 @@ import {
 import { LinearElementEditor } from "@excalidraw/element";
 
 import { newElementWith } from "@excalidraw/element";
-import { getArrowheadForPicker } from "@excalidraw/element";
+import {
+  DEFAULT_ARROWHEAD_SIZE,
+  getArrowheadForPicker,
+  normalizeArrowheadSize,
+} from "@excalidraw/element";
 
 import {
   getBoundTextElement,
@@ -159,7 +163,6 @@ import {
 import { Fonts } from "../fonts";
 import { getLanguage, t } from "../i18n";
 import {
-  canHaveArrowheads,
   getSelectedElements,
   getTargetElements,
   isSomeElementSelected,
@@ -1957,6 +1960,31 @@ const getArrowheadOptions = (flip: boolean) => {
   } as const;
 };
 
+const updateArrowheads = (
+  element: ExcalidrawLinearElement,
+  updates: Partial<
+    Pick<
+      ExcalidrawLinearElement,
+      "startArrowhead" | "endArrowhead" | "arrowheadSize"
+    >
+  >,
+  app: AppClassProperties,
+) => {
+  const updated = newElementWith(element, {
+    ...(element.type === "line" &&
+      element.arrowheadSize === undefined && {
+        arrowheadSize: DEFAULT_ARROWHEAD_SIZE,
+      }),
+    ...updates,
+  });
+  return isElbowArrow(updated)
+    ? newElementWith(
+        updated,
+        updateElbowArrowRoute(updated, app.scene.getNonDeletedElementsMap()),
+      )
+    : updated;
+};
+
 export const actionChangeArrowhead = register<{
   position: "start" | "end";
   type: Arrowhead;
@@ -1966,42 +1994,57 @@ export const actionChangeArrowhead = register<{
   trackEvent: false,
   perform: (elements, appState, value, app) => {
     invariant(value, "actionChangeArrowhead: value must be defined");
+    const lineTool = appState.activeTool.type === "line";
+    const selected = app.scene.getSelectedElements(appState);
+    const lineOnly =
+      lineTool ||
+      (selected.some((el) => el.type === "line") &&
+        !selected.some(isArrowElement));
 
     return {
       elements: changeProperty(elements, appState, (el) => {
         if (isLinearElement(el)) {
           const { position, type } = value;
-
-          const element: ExcalidrawLinearElement = newElementWith(
+          return updateArrowheads(
             el,
             position === "start"
               ? { startArrowhead: type }
               : { endArrowhead: type },
+            app,
           );
-          return isElbowArrow(element)
-            ? newElementWith(
-                element,
-                updateElbowArrowRoute(
-                  element,
-                  app.scene.getNonDeletedElementsMap(),
-                ),
-              )
-            : element;
         }
 
         return el;
       }),
       appState: {
         ...appState,
-        [value.position === "start"
-          ? "currentItemStartArrowhead"
-          : "currentItemEndArrowhead"]: value.type,
+        ...(lineOnly
+          ? {
+              currentItemLineArrowheads: {
+                start: null,
+                end: null,
+                ...appState.currentItemLineArrowheads,
+                [value.position]: value.type,
+              },
+            }
+          : {
+              [value.position === "start"
+                ? "currentItemStartArrowhead"
+                : "currentItemEndArrowhead"]: value.type,
+            }),
       },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     };
   },
   PanelComponent: ({ elements, appState, updateData, app }) => {
     const isRTL = getLanguage().rtl;
+    const lineTool = appState.activeTool.type === "line";
+    const start = lineTool
+      ? appState.currentItemLineArrowheads?.start ?? null
+      : appState.currentItemStartArrowhead;
+    const end = lineTool
+      ? appState.currentItemLineArrowheads?.end ?? null
+      : appState.currentItemEndArrowhead;
     const startArrowheadOptions = useMemo(
       () => getArrowheadOptions(!isRTL),
       [isRTL],
@@ -2023,12 +2066,11 @@ export const actionChangeArrowhead = register<{
               elements,
               app,
               (element) =>
-                isLinearElement(element) && canHaveArrowheads(element.type)
+                isLinearElement(element)
                   ? getArrowheadForPicker(element.startArrowhead)
-                  : appState.currentItemStartArrowhead,
-              true,
-              (hasSelection) =>
-                hasSelection ? null : appState.currentItemStartArrowhead,
+                  : null,
+              isLinearElement,
+              (hasSelection) => (hasSelection ? null : start),
             )}
             onChange={(value) => updateData({ position: "start", type: value })}
           />
@@ -2040,12 +2082,11 @@ export const actionChangeArrowhead = register<{
               elements,
               app,
               (element) =>
-                isLinearElement(element) && canHaveArrowheads(element.type)
+                isLinearElement(element)
                   ? getArrowheadForPicker(element.endArrowhead)
-                  : appState.currentItemEndArrowhead,
-              true,
-              (hasSelection) =>
-                hasSelection ? null : appState.currentItemEndArrowhead,
+                  : null,
+              isLinearElement,
+              (hasSelection) => (hasSelection ? null : end),
             )}
             onChange={(value) => updateData({ position: "end", type: value })}
           />
@@ -2053,6 +2094,75 @@ export const actionChangeArrowhead = register<{
       </fieldset>
     );
   },
+});
+
+export const actionChangeArrowheadSize = register<number>({
+  name: "changeArrowheadSize",
+  label: "labels.arrowheadSize",
+  trackEvent: false,
+  perform: (elements, appState, value, app) => {
+    const arrowheadSize = normalizeArrowheadSize(value);
+    return {
+      elements: changeProperty(elements, appState, (el) => {
+        if (!isLinearElement(el)) {
+          return el;
+        }
+        return updateArrowheads(el, { arrowheadSize }, app);
+      }),
+      appState: { ...appState, currentItemArrowheadSize: arrowheadSize },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    };
+  },
+  PanelComponent: ({ elements, appState, updateData, app }) => (
+    <fieldset>
+      <legend>{t("labels.arrowheadSize")}</legend>
+      <div className="buttonList">
+        <RadioSelection<number>
+          group="arrowhead-size"
+          options={[
+            { value: 0.5, text: t("labels.small") },
+            { value: DEFAULT_ARROWHEAD_SIZE, text: t("labels.medium") },
+            { value: 1.5, text: t("labels.large") },
+          ].map(({ value, text }) => ({
+            value,
+            text,
+            testId: `arrowheadSize-${value}`,
+            icon: (
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-label={text}
+              >
+                <path
+                  d={`M3 12H21 M${21 - 10 * value} ${12 - 6 * value}L21 12L${
+                    21 - 10 * value
+                  } ${12 + 6 * value}`}
+                />
+              </svg>
+            ),
+          }))}
+          value={getFormValue<number | null>(
+            elements,
+            app,
+            (el) =>
+              isLinearElement(el)
+                ? normalizeArrowheadSize(el.arrowheadSize)
+                : null,
+            isLinearElement,
+            (hasSelection) =>
+              hasSelection
+                ? null
+                : normalizeArrowheadSize(appState.currentItemArrowheadSize),
+          )}
+          onChange={updateData}
+        />
+      </div>
+    </fieldset>
+  ),
 });
 
 export const actionChangeArrowProperties = register({
@@ -2068,6 +2178,7 @@ export const actionChangeArrowProperties = register({
     return (
       <div className="selected-shape-actions">
         {renderAction("changeArrowhead")}
+        {renderAction("changeArrowheadSize")}
         {renderAction("changeArrowType")}
       </div>
     );
