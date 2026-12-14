@@ -180,11 +180,10 @@ export const hitElementItself = ({
     : false;
 
   // Hit test against the extended, rotated bounding box of the element first
-  const bounds = getElementBounds(element, elementsMap, true);
-  const hitBounds = isPointInRotatedBounds(
+  const hitBounds = hitElementBoundingBox(
     point,
-    bounds,
-    element.angle,
+    element,
+    elementsMap,
     // Freedraw bounds follow the centerline points, but the ink extends past them
     isFreeDrawElement(element)
       ? threshold + getFreedrawMaxStrokeRadius(element)
@@ -234,11 +233,16 @@ const isPointInRotatedBounds = (
   bounds: Bounds,
   angle: Radians,
   tolerance = 0,
+  center?: GlobalPoint,
 ) => {
   const adjustedPoint =
     angle === 0
       ? point
-      : pointRotateRads(point, getCenterForBounds(bounds), -angle as Radians);
+      : pointRotateRads(
+          point,
+          center ?? getCenterForBounds(bounds),
+          -angle as Radians,
+        );
 
   return isPointWithinBounds(
     pointFrom(bounds[0] - tolerance, bounds[1] - tolerance),
@@ -254,7 +258,16 @@ export const hitElementBoundingBox = (
   tolerance = 0,
 ) => {
   const bounds = getElementBounds(element, elementsMap, true);
-  return isPointInRotatedBounds(point, bounds, element.angle, tolerance);
+  return isPointInRotatedBounds(
+    point,
+    bounds,
+    element.angle,
+    tolerance,
+    // Asymmetric heads can shift the bounds center away from the shaft.
+    isLinearElement(element) && element.angle
+      ? elementCenterPoint(element, elementsMap)
+      : undefined,
+  );
 };
 
 export const hitElementBoundingBoxOnly = (

@@ -23,6 +23,7 @@ import {
   getElementAbsoluteCoords,
   getResizedElementAbsoluteCoords,
 } from "./bounds";
+import { getArrowheadSizeProps, DEFAULT_ARROWHEAD_SIZE } from "./arrowheads";
 import { newElementWith } from "./mutateElement";
 import {
   normalizeStickyNoteBackgroundColor,
@@ -624,6 +625,9 @@ export const newLinearElement = (
   opts: {
     type: ExcalidrawLinearElement["type"];
     points?: ExcalidrawLinearElement["points"];
+    arrowheadSize?: number;
+    startArrowhead?: Arrowhead | null;
+    endArrowhead?: Arrowhead | null;
     polygon?: ExcalidrawLineElement["polygon"];
   } & ElementConstructorOpts,
 ): NonDeleted<ExcalidrawLinearElement> => {
@@ -633,8 +637,14 @@ export const newLinearElement = (
 
     startBinding: null,
     endBinding: null,
-    startArrowhead: null,
-    endArrowhead: null,
+    ...getArrowheadSizeProps(
+      opts.arrowheadSize ??
+        (opts.type === "line" && (opts.startArrowhead || opts.endArrowhead)
+          ? DEFAULT_ARROWHEAD_SIZE
+          : undefined),
+    ),
+    startArrowhead: opts.startArrowhead ?? null,
+    endArrowhead: opts.endArrowhead ?? null,
   };
 
   if (isLineElement(element)) {
@@ -652,6 +662,7 @@ export const newLinearElement = (
 export const newArrowElement = <T extends boolean>(
   opts: {
     type: ExcalidrawArrowElement["type"];
+    arrowheadSize?: number;
     startArrowhead?: Arrowhead | null;
     endArrowhead?: Arrowhead | null;
     points?: ExcalidrawArrowElement["points"];
@@ -667,6 +678,7 @@ export const newArrowElement = <T extends boolean>(
       points: opts.points || [],
       startBinding: null,
       endBinding: null,
+      ...getArrowheadSizeProps(opts.arrowheadSize),
       startArrowhead: opts.startArrowhead || null,
       endArrowhead: opts.endArrowhead || null,
       elbowed: true,
@@ -681,6 +693,7 @@ export const newArrowElement = <T extends boolean>(
     points: opts.points || [],
     startBinding: null,
     endBinding: null,
+    ...getArrowheadSizeProps(opts.arrowheadSize),
     startArrowhead: opts.startArrowhead || null,
     endArrowhead: opts.endArrowhead || null,
     elbowed: false,

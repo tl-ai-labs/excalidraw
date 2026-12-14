@@ -65,4 +65,5 @@ export const canChangeRoundness = (type: ElementOrToolType) =>
 
 export const toolIsArrow = (type: ElementOrToolType) => type === "arrow";
 
-export const canHaveArrowheads = (type: ElementOrToolType) => type === "arrow";
+export const canHaveArrowheads = (type: ElementOrToolType) =>
+  type === "arrow" || type === "line";

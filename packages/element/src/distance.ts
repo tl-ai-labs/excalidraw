@@ -1,11 +1,14 @@
 import {
   curvePointDistance,
   distanceToLineSegment,
+  pointFrom,
   pointRotateRads,
   polygonIncludesPointNonZero,
 } from "@excalidraw/math";
 
 import { ellipse, ellipseDistanceFromPoint } from "@excalidraw/math/ellipse";
+
+import { getCurveShape } from "@excalidraw/utils/shape";
 
 import type { GlobalPoint, Radians } from "@excalidraw/math";
 
@@ -15,6 +18,7 @@ import {
   deconstructRectanguloidElement,
 } from "./utils";
 
+import { ShapeCache } from "./shape";
 import { elementCenterPoint } from "./bounds";
 
 import type {
@@ -139,10 +143,32 @@ const distanceToLinearOrFreeDraElement = (
     element,
     elementsMap,
   );
-  return Math.min(
+  let distance = Math.min(
     ...lines.map((s) => distanceToLineSegment(p, s)),
     ...curves.map((a) => curvePointDistance(a, p)),
   );
+  if (
+    element.type !== "freedraw" &&
+    (element.startArrowhead || element.endArrowhead)
+  ) {
+    const shapes = ShapeCache.generateElementShape(element, null);
+    const center = elementCenterPoint(element, elementsMap);
+    for (const head of shapes.slice(1)) {
+      const outline = getCurveShape<GlobalPoint>(
+        head,
+        pointFrom<GlobalPoint>(element.x, element.y),
+        element.angle,
+        center,
+      );
+      if (outline.type === "polycurve") {
+        for (const segment of outline.data) {
+          distance = Math.min(distance, curvePointDistance(segment, p));
+        }
+      }
+    }
+  }
+
+  return distance;
 };
 
 /**

@@ -10,8 +10,36 @@ import {
 
 import { Excalidraw } from "../index";
 import { API } from "../tests/helpers/api";
-import { UI } from "../tests/helpers/ui";
+import { Keyboard, UI } from "../tests/helpers/ui";
 import { render } from "../tests/test-utils";
+
+describe("arrowhead size", () => {
+  it("applies the tool size to newly drawn lines and arrows", async () => {
+    const { getByTestId } = await render(<Excalidraw />);
+    API.setAppState({ currentItemLineArrowheads: { start: "bar", end: null } });
+    UI.clickTool("line");
+    fireEvent.click(getByTestId("arrowheadSize-1.5"));
+    const line = UI.createElement("line", { width: 100, height: 0 });
+    expect(line.startArrowhead).toBe("bar");
+    expect(line.arrowheadSize).toBe(1.5);
+    const arrow = UI.createElement("arrow", { x: 200, width: 100, height: 0 });
+    expect(arrow.endArrowhead).toBe("arrow");
+    expect(arrow.arrowheadSize).toBe(1.5);
+  });
+
+  it("changes both ends together and supports undo and redo", async () => {
+    const { getByTestId } = await render(<Excalidraw handleKeyboardGlobally />);
+    API.setAppState({ currentItemStartArrowhead: "triangle" });
+    const arrow = UI.createElement("arrow", { width: 100, height: 0 });
+    expect(getByTestId("arrowheadSize-1")).toBeChecked();
+    fireEvent.click(getByTestId("arrowheadSize-0.5"));
+    expect(API.getElement(arrow).arrowheadSize).toBe(0.5);
+    Keyboard.undo();
+    expect(API.getElement(arrow).arrowheadSize).toBeUndefined();
+    Keyboard.redo();
+    expect(API.getElement(arrow).arrowheadSize).toBe(0.5);
+  });
+});
 
 describe("element locking", () => {
   beforeEach(async () => {

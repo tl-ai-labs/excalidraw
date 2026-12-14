@@ -16,7 +16,8 @@ import {
   canApplyRoundnessTypeToElement,
   getDefaultRoundnessTypeForElement,
   isFrameLikeElement,
-  isArrowElement,
+  isLinearElement,
+  DEFAULT_ARROWHEAD_SIZE,
   isElbowArrow,
   isExcalidrawElement,
   getColorUpdate,
@@ -183,10 +184,16 @@ export const actionPasteStyles = register({
             }
 
             if (
-              newElement.type === "arrow" &&
-              isArrowElement(elementStylesToCopyFrom)
+              isLinearElement(newElement) &&
+              isLinearElement(elementStylesToCopyFrom) &&
+              newElement.type === elementStylesToCopyFrom.type
             ) {
               newElement = newElementWith(newElement, {
+                arrowheadSize:
+                  elementStylesToCopyFrom.arrowheadSize ??
+                  (newElement.arrowheadSize !== undefined
+                    ? DEFAULT_ARROWHEAD_SIZE
+                    : undefined),
                 startArrowhead: elementStylesToCopyFrom.startArrowhead,
                 endArrowhead: elementStylesToCopyFrom.endArrowhead,
               });

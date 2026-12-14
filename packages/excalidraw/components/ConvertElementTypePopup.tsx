@@ -887,6 +887,9 @@ const convertElementType = <
           newLinearElement({
             ...element,
             type: "line",
+            startArrowhead: null,
+            endArrowhead: null,
+            arrowheadSize: undefined,
           }),
         );
       }
@@ -899,6 +902,9 @@ const convertElementType = <
             roundness: null,
             startArrowhead: app.state.currentItemStartArrowhead,
             endArrowhead: app.state.currentItemEndArrowhead,
+            arrowheadSize: isLinearElement(element)
+              ? element.arrowheadSize ?? app.state.currentItemArrowheadSize
+              : app.state.currentItemArrowheadSize,
           }),
         );
       }
@@ -913,6 +919,9 @@ const convertElementType = <
             },
             startArrowhead: app.state.currentItemStartArrowhead,
             endArrowhead: app.state.currentItemEndArrowhead,
+            arrowheadSize: isLinearElement(element)
+              ? element.arrowheadSize ?? app.state.currentItemArrowheadSize
+              : app.state.currentItemArrowheadSize,
           }),
         );
       }

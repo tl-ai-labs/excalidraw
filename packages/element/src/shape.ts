@@ -994,9 +994,12 @@ const _generateElementShape = (
         shape = [generator.curve(points as unknown as RoughPoint[], options)];
       }
 
-      // add lines only in arrow
-      if (element.type === "arrow") {
-        const { startArrowhead = null, endArrowhead = "arrow" } = element;
+      // Older lines can contain dormant head properties.
+      if (element.type === "arrow" || element.arrowheadSize !== undefined) {
+        const {
+          startArrowhead = null,
+          endArrowhead = element.type === "arrow" ? "arrow" : null,
+        } = element;
 
         if (startArrowhead !== null) {
           const shapes = getArrowheadShapes(

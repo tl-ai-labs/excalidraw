@@ -461,6 +461,11 @@ export interface AppState {
   currentItemFontFamily: FontFamilyValues;
   currentItemFontSize: number;
   currentItemTextAlign: TextAlign;
+  currentItemArrowheadSize?: number;
+  currentItemLineArrowheads?: {
+    start: Arrowhead | null;
+    end: Arrowhead | null;
+  };
   currentItemStartArrowhead: Arrowhead | null;
   currentItemEndArrowhead: Arrowhead | null;
   currentHoveredFontFamily: FontFamilyValues | null;

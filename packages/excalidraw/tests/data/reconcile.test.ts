@@ -1,4 +1,4 @@
-import { syncInvalidIndices } from "@excalidraw/element";
+import { newElementWith, syncInvalidIndices } from "@excalidraw/element";
 
 import { randomInteger, cloneJSON } from "@excalidraw/common";
 
@@ -7,6 +7,8 @@ import type {
   OrderedExcalidrawElement,
 } from "@excalidraw/element/types";
 
+import { API } from "../helpers/api";
+import { restoreElements } from "../../data/restore";
 import { reconcileElements } from "../../data/reconcile";
 
 import type { RemoteExcalidrawElement } from "../../data/reconcile";
@@ -137,6 +139,29 @@ const test = <U extends `${string}:${"L" | "R"}`>(
 };
 
 describe("elements reconciliation", () => {
+  it("accepts a size-only update to a legacy arrow and a later reset", () => {
+    const arrow = API.createElement({ type: "arrow", endArrowhead: "arrow" });
+    const legacy = syncInvalidIndices([arrow]);
+    const resized = newElementWith(arrow, { arrowheadSize: 0.5 });
+    const remote = restoreElements(cloneJSON([resized]), null);
+    const reconciled = reconcileElements(
+      legacy,
+      remote as RemoteExcalidrawElement[],
+      {} as AppState,
+    );
+    expect(reconciled[0]).toMatchObject({
+      arrowheadSize: 0.5,
+      version: resized.version,
+    });
+    const reset = newElementWith(arrow, { version: resized.version + 1 });
+    const restored = reconcileElements(
+      reconciled,
+      restoreElements(cloneJSON([reset]), null) as RemoteExcalidrawElement[],
+      {} as AppState,
+    );
+    expect(restored[0]).not.toHaveProperty("arrowheadSize");
+  });
+
   it("reconcileElements()", () => {
     // -------------------------------------------------------------------------
     //
