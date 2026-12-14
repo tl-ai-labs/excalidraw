@@ -67,6 +67,51 @@ describe("exportToSvg", () => {
     viewBackgroundColor: "#ffffff",
   };
 
+  it("exports colored tspans with a highlight behind the selected word", async () => {
+    const data = {
+      elements: [
+        {
+          ...textFixture,
+          type: "text",
+          text: "time 120ms",
+          originalText: "time 120ms",
+          textStyles: [
+            {
+              start: 5,
+              end: 10,
+              kind: "color",
+              value: "#ff0000",
+              version: 2,
+            },
+            {
+              start: 5,
+              end: 10,
+              kind: "highlight",
+              value: "#ffff00",
+              version: 3,
+            },
+          ],
+        } as NonDeleted<ExcalidrawTextElement>,
+      ],
+      appState: DEFAULT_APP_STATE,
+      files: {},
+    };
+    const canvas = await exportScene({ type: "canvas", data });
+    const ctx = canvas.getContext("2d");
+    expect(ctx?.fillText).toHaveBeenCalledWith("120ms", 50, expect.any(Number));
+    expect(ctx?.fillRect).toHaveBeenCalledWith(50, 0, 50, 25);
+    const svg = await exportScene({
+      type: "svg",
+      data,
+      config: { canvasBackgroundColor: false },
+    });
+    expect(svg.querySelector('tspan[fill="#ff0000"]')?.textContent).toBe(
+      "120ms",
+    );
+    expect(svg.querySelector("text")?.textContent).toBe("time 120ms");
+    expect(svg.querySelector('rect[fill="#ffff00"]')).toBeTruthy();
+  });
+
   it("with default arguments", async () => {
     const svgElement = await exportScene({
       type: "svg",

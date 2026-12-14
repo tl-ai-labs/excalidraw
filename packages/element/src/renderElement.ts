@@ -58,6 +58,7 @@ import {
   getBoundTextMaxHeight,
   getBoundTextMaxWidth,
 } from "./textElement";
+import { layoutTextRuns } from "./textStyles";
 import { getLineHeightInPx } from "./textMeasurements";
 import {
   isTextElement,
@@ -703,6 +704,32 @@ const drawElementOnCanvas = (
             lineHeightPx,
           );
 
+          if (element.textStyles?.some((range) => range.value)) {
+            const dark = renderConfig.theme === THEME.DARK;
+            context.textAlign = "left";
+            layoutTextRuns(element, renderConfig.renderEnvironment).forEach(
+              (runs, index) => {
+                const top = index * lineHeightPx;
+                for (const run of runs) {
+                  if (run.highlight) {
+                    context.fillStyle = applyDarkModeFilter(
+                      run.highlight,
+                      dark,
+                    );
+                    context.fillRect(run.x, top, run.width, lineHeightPx);
+                  }
+                }
+                for (const run of runs) {
+                  context.fillStyle = applyDarkModeFilter(
+                    run.color ?? element.strokeColor,
+                    dark,
+                  );
+                  context.fillText(run.text, run.x, top + verticalOffset);
+                }
+              },
+            );
+            return;
+          }
           for (let index = 0; index < lines.length; index++) {
             context.fillText(
               lines[index],

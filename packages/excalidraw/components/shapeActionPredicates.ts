@@ -122,6 +122,7 @@ export const getShapeActionPredicates = (
 
     // color
     strokeColor: canChangeStrokeColor(appState, targetElements),
+    textHighlight: !!appState.editingTextElement,
     backgroundColor: canChangeBackgroundColor(
       appState,
       targetElements,

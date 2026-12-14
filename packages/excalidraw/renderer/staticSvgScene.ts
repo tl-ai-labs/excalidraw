@@ -25,7 +25,7 @@ import {
 } from "@excalidraw/element";
 import { LinearElementEditor } from "@excalidraw/element";
 import { getBoundTextElement, getContainerElement } from "@excalidraw/element";
-import { getLineHeightInPx } from "@excalidraw/element";
+import { getLineHeightInPx, layoutTextRuns } from "@excalidraw/element";
 import {
   isArrowElement,
   isIframeLikeElement,
@@ -812,9 +812,43 @@ const renderElementToSvg = (
             : element.textAlign === "right" || direction === "rtl"
             ? "end"
             : "start";
+        const styledLines = element.textStyles?.some((range) => range.value)
+          ? layoutTextRuns(element, renderConfig.renderEnvironment)
+          : null;
         for (let i = 0; i < lines.length; i++) {
           const text = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
-          text.textContent = lines[i];
+          if (styledLines) {
+            const dark = renderConfig.theme === THEME.DARK;
+            for (const run of styledLines[i]) {
+              if (run.highlight) {
+                const rect = svgRoot.ownerDocument.createElementNS(
+                  SVG_NS,
+                  "rect",
+                );
+                rect.setAttribute("x", String(run.x));
+                rect.setAttribute("y", String(i * lineHeightPx));
+                rect.setAttribute("width", String(run.width));
+                rect.setAttribute("height", String(lineHeightPx));
+                rect.setAttribute(
+                  "fill",
+                  applyDarkModeFilter(run.highlight, dark),
+                );
+                node.appendChild(rect);
+              }
+              const span = svgRoot.ownerDocument.createElementNS(
+                SVG_NS,
+                "tspan",
+              );
+              span.textContent = run.text;
+              span.setAttribute(
+                "fill",
+                applyDarkModeFilter(run.color ?? element.strokeColor, dark),
+              );
+              text.appendChild(span);
+            }
+          } else {
+            text.textContent = lines[i];
+          }
           text.setAttribute("x", `${horizontalOffset}`);
           text.setAttribute("y", `${i * lineHeightPx + verticalOffset}`);
           text.setAttribute("font-family", getFontFamilyString(element));

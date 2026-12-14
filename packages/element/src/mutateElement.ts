@@ -8,6 +8,7 @@ import type { Radians } from "@excalidraw/math";
 
 import type { Mutable } from "@excalidraw/common/utility-types";
 
+import { remapTextStyles } from "./textStyles";
 import { ShapeCache } from "./shape";
 
 import { updateElbowArrowPoints } from "./elbowArrow";
@@ -29,6 +30,30 @@ export type ElementUpdate<TElement extends ExcalidrawElement> = Omit<
   "id" | "updated" | "created"
 >;
 
+const withTextStyles = <T extends ExcalidrawElement>(
+  element: T,
+  updates: ElementUpdate<T>,
+): ElementUpdate<T> => {
+  if (
+    element.type === "text" &&
+    element.textStyles?.length &&
+    !("textStyles" in updates) &&
+    "originalText" in updates &&
+    typeof updates.originalText === "string" &&
+    updates.originalText !== element.originalText
+  ) {
+    return {
+      ...updates,
+      textStyles: remapTextStyles(
+        element.textStyles,
+        element.originalText,
+        updates.originalText,
+      ),
+    };
+  }
+  return updates;
+};
+
 /**
  * This function tracks updates of text elements for the purposes for collaboration.
  * The version is used to compare updates when more than one user is working in
@@ -49,6 +74,7 @@ export const mutateElement = <TElement extends Mutable<ExcalidrawElement>>(
 ) => {
   let didChange = false;
 
+  updates = withTextStyles(element, updates);
   // casting to any because can't use `in` operator
   // (see https://github.com/microsoft/TypeScript/issues/21732)
   const { points, fixedSegments, fileId } = updates as any;
@@ -131,6 +157,7 @@ export const mutateElement = <TElement extends Mutable<ExcalidrawElement>>(
   }
 
   if (
+    "textStyles" in updates ||
     typeof updates.height !== "undefined" ||
     typeof updates.width !== "undefined" ||
     typeof fileId != "undefined" ||
@@ -152,6 +179,7 @@ export const newElementWith = <TElement extends ExcalidrawElement>(
   /** pass `true` to always regenerate */
   force = false,
 ): TElement => {
+  updates = withTextStyles(element, updates);
   let didChange = false;
   for (const key in updates) {
     const value = (updates as any)[key];
