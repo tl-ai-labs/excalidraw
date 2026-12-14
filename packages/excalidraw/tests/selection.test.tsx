@@ -151,10 +151,35 @@ describe("box-selection", () => {
   });
 });
 
-describe("lasso reselection", () => {
+describe("lasso selection", () => {
   beforeEach(async () => {
     await render(<Excalidraw />);
   });
+
+  it.each(["contain", "overlap"] as const)(
+    "applies %s mode when clipping a corner",
+    (mode) => {
+      const rect = API.createElement({
+        type: "rectangle",
+        x: 100,
+        y: 100,
+        width: 100,
+        height: 100,
+      });
+      API.setElements([rect]);
+      API.setAppState({ boxSelectionMode: mode, width: 500, height: 500 });
+      act(() => {
+        h.app.setActiveTool({ type: "lasso" });
+      });
+      mouse.downAt(50, 50);
+      mouse.moveTo(125, 50);
+      mouse.moveTo(125, 125);
+      mouse.moveTo(50, 125);
+      mouse.moveTo(50, 50);
+      mouse.up();
+      assertSelectedElements(mode === "overlap" ? [rect.id] : []);
+    },
+  );
 
   it("should allow ctrl+alt lasso reselection when starting inside the active common bounds", () => {
     const rectA = API.createElement({
@@ -178,6 +203,7 @@ describe("lasso reselection", () => {
 
     API.setElements([rectA, rectB]);
     mouse.select([rectA, rectB]);
+    API.setAppState({ boxSelectionMode: "overlap" });
     act(() => {
       h.app.setActiveTool({ type: "lasso" });
     });

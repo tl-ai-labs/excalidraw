@@ -196,6 +196,7 @@ export class LassoTrail extends AnimatedTrail {
     if (lassoPath) {
       const { selectedElementIds } = getLassoSelectedElementIds({
         lassoPath,
+        boxSelectionMode: this.app.state.boxSelectionMode,
         elements: this.app.visibleElements,
         elementsMap: this.app.scene.getNonDeletedElementsMap(),
         elementsSegments: this.elementsSegments,
