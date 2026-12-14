@@ -13,6 +13,8 @@ import type { Degrees } from "@excalidraw/math";
 const DARK_MODE_COLORS_CACHE: Map<string, string> | null =
   typeof window !== "undefined" ? new Map() : null;
 
+const DARK_MODE_INVERT_PERCENT = 93;
+
 function cssHueRotate(
   red: number,
   green: number,
@@ -96,7 +98,7 @@ export const applyDarkModeFilter = (color: string, enable = true): string => {
   // order of operations matters
   // (corresponds to "filter: invert(invertPercent) hue-rotate(hueDegrees)" in css)
   const rgb = tc.toRgb();
-  const inverted = cssInvert(rgb.r, rgb.g, rgb.b, 93);
+  const inverted = cssInvert(rgb.r, rgb.g, rgb.b, DARK_MODE_INVERT_PERCENT);
   const rotated = cssHueRotate(
     inverted.r,
     inverted.g,
@@ -111,6 +113,24 @@ export const applyDarkModeFilter = (color: string, enable = true): string => {
   }
 
   return result;
+};
+
+/** Best-effort inverse for pixels whose original color is unknown. */
+export const reverseDarkModeFilter = (color: string): string => {
+  const { r, g, b, a } = tinycolor(color).toRgb();
+  // A 180° hue rotation is its own inverse, up to clipping and rounding.
+  const inverted = cssHueRotate(r, g, b, 180 as Degrees);
+  const p = DARK_MODE_INVERT_PERCENT / 100;
+  // Solve y = (1 - p) * x + p * (255 - x) for x.
+  const restore = (channel: number) =>
+    clamp(Math.round((channel - 255 * p) / (1 - 2 * p)), 0, 255);
+
+  return rgbToHex(
+    restore(inverted.r),
+    restore(inverted.g),
+    restore(inverted.b),
+    a,
+  );
 };
 
 // ---------------------------------------------------------------------------

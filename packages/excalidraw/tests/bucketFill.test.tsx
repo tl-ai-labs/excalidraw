@@ -1,8 +1,10 @@
 import {
+  applyDarkModeFilter,
   BUCKET_FILL_BACKGROUND_PICKS,
   COLOR_PALETTE,
   getBucketFillBackgroundColor,
   KEYS,
+  THEME,
 } from "@excalidraw/common";
 import { CaptureUpdateAction } from "@excalidraw/element";
 import { pointFrom } from "@excalidraw/math";
@@ -107,6 +109,12 @@ describe("bucket fill tool", () => {
     const updatedCursor = GlobalTestState.interactiveCanvas.style.cursor;
     expect(updatedCursor).not.toBe(fallbackCursor);
     expect(decodeURIComponent(updatedCursor)).toContain(`fill="${nextColor}"`);
+
+    API.setAppState({ theme: THEME.DARK });
+    expect(
+      decodeURIComponent(GlobalTestState.interactiveCanvas.style.cursor),
+    ).toContain(`fill="${applyDarkModeFilter(nextColor)}"`);
+    expect(h.state.currentItemBackgroundColor).toBe(nextColor);
   });
 
   it("does not rebuild or reapply an unchanged bucket fill cursor", () => {

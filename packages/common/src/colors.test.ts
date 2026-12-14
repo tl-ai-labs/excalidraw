@@ -1,6 +1,7 @@
 import {
   applyDarkModeFilter,
   COLOR_PALETTE,
+  reverseDarkModeFilter,
   rgbToHex,
 } from "@excalidraw/common";
 
@@ -282,5 +283,19 @@ describe("rgbToHex", () => {
       // 0.05 * 255 = 12.75 -> rounds to 13 = 0x0d
       expect(rgbToHex(255, 0, 0, 0.05)).toBe("#ff00000d");
     });
+  });
+});
+
+describe("reverseDarkModeFilter", () => {
+  it.each(["#000000", "#ffffff", "#1e1e1e", "#fa5252", "#1971c2", "#abcdef80"])(
+    "round-trips %s through dark mode",
+    (color) => {
+      expect(reverseDarkModeFilter(applyDarkModeFilter(color))).toBe(color);
+    },
+  );
+
+  it("recovers the same displayed pixel after channel rounding", () => {
+    const pixel = applyDarkModeFilter("#123456");
+    expect(applyDarkModeFilter(reverseDarkModeFilter(pixel))).toBe(pixel);
   });
 });

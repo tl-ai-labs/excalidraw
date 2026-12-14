@@ -1,7 +1,15 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
-import { EVENT, KEYS, rgbToHex } from "@excalidraw/common";
+import {
+  applyDarkModeFilter,
+  colorToHex,
+  EVENT,
+  KEYS,
+  reverseDarkModeFilter,
+  rgbToHex,
+  THEME,
+} from "@excalidraw/common";
 
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 
@@ -77,6 +85,23 @@ export const EyeDropper: React.FC<{
 
     const ctx = app.canvas.getContext("2d")!;
 
+    // Rounding and clipping can lose the original hex value. Index the
+    // scene once when picking starts, so pointer moves only need a lookup.
+    const sceneColors = new Map<string, string>();
+    if (appState.theme === THEME.DARK) {
+      const colors = new Set([appState.viewBackgroundColor]);
+      for (const element of app.scene.getNonDeletedElements()) {
+        colors.add(element.strokeColor);
+        colors.add(element.backgroundColor);
+      }
+      for (const color of colors) {
+        const hex = colorToHex(color);
+        if (hex?.length === 7) {
+          sceneColors.set(applyDarkModeFilter(hex), hex);
+        }
+      }
+    }
+
     const getCurrentColor = ({
       clientX,
       clientY,
@@ -91,7 +116,10 @@ export const EyeDropper: React.FC<{
         1,
       ).data;
 
-      return rgbToHex(pixel[0], pixel[1], pixel[2]);
+      const color = rgbToHex(pixel[0], pixel[1], pixel[2]);
+      return appState.theme === THEME.DARK
+        ? sceneColors.get(color) ?? reverseDarkModeFilter(color)
+        : color;
     };
 
     const mouseMoveListener = ({
@@ -210,6 +238,9 @@ export const EyeDropper: React.FC<{
   }, [
     stableProps,
     app.canvas,
+    app.scene,
+    appState.theme,
+    appState.viewBackgroundColor,
     eyeDropperContainer,
     colorPickerType,
     excalidrawContainer,

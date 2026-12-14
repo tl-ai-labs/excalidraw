@@ -1,4 +1,5 @@
 import {
+  applyDarkModeFilter,
   CURSOR_TYPE,
   getBucketFillBackgroundColor,
   MIME_TYPES,
@@ -107,8 +108,11 @@ export class AppCursor {
 
     const bucketFillColor =
       activeTool.type === "bucketfill"
-        ? getBucketFillBackgroundColor(
-            this.app.state.currentItemBackgroundColor,
+        ? applyDarkModeFilter(
+            getBucketFillBackgroundColor(
+              this.app.state.currentItemBackgroundColor,
+            ),
+            this.app.state.theme === THEME.DARK,
           )
         : undefined;
     const theme =
