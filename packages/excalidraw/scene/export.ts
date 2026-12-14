@@ -1048,7 +1048,12 @@ const exportToSvg = async ({
         // keeps the ids stable. But it also requires that the exportToSvg is
         // being supplied with only the elements that we're exporting, and
         // no extra.
-        payload: serializeAsJSON(elements, appState, data.files || {}, "local"),
+        payload: serializeAsJSON(
+          elements,
+          { ...appState, pages: undefined, activePageId: undefined },
+          data.files || {},
+          "local",
+        ),
       });
     } catch (error: any) {
       console.error(error);
@@ -1323,7 +1328,7 @@ const exportToBlob = async (
               // we pass the original, uncloned elements when serializing
               // so that we keep ids stable (restoring keeps the ids)
               restoreElements(data.elements, null),
-              data.appState ?? {},
+              { ...data.appState, pages: undefined, activePageId: undefined },
               data.files || {},
               "local",
             ),

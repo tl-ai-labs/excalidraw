@@ -1,3 +1,4 @@
+import { getDocumentElements } from "@excalidraw/element/pages";
 import React from "react";
 import { nanoid } from "nanoid";
 
@@ -57,7 +58,7 @@ export const exportToExcalidrawPlus = async (
   });
 
   const filesMap = new Map<FileId, BinaryFileData>();
-  for (const element of elements) {
+  for (const element of getDocumentElements(elements, appState.pages)) {
     if (isInitializedImageElement(element) && files[element.fileId]) {
       filesMap.set(element.fileId, files[element.fileId]);
     }

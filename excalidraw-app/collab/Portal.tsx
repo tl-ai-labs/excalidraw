@@ -1,3 +1,4 @@
+import { getDocumentElements } from "@excalidraw/element/pages";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import { trackEvent } from "@excalidraw/excalidraw/analytics";
 import { encryptData } from "@excalidraw/excalidraw/data/encryption";
@@ -12,6 +13,7 @@ import type {
 } from "@excalidraw/excalidraw/types";
 
 import { WS_EVENTS, FILE_UPLOAD_TIMEOUT, WS_SUBTYPES } from "../app_constants";
+import { sharedScene } from "../data/pages";
 import { isSyncableElement } from "../data";
 
 import type {
@@ -104,7 +106,10 @@ class Portal {
   queueFileUpload = throttle(async () => {
     try {
       await this.collab.fileManager.saveFiles({
-        elements: this.collab.excalidrawAPI.getSceneElementsIncludingDeleted(),
+        elements: getDocumentElements(
+          this.collab.excalidrawAPI.getSceneElementsIncludingDeleted(),
+          this.collab.excalidrawAPI.getAppState().pages,
+        ),
         files: this.collab.excalidrawAPI.getFiles(),
       });
     } catch (error: any) {
@@ -118,22 +123,26 @@ class Portal {
     }
 
     let isChanged = false;
-    const newElements = this.collab.excalidrawAPI
-      .getSceneElementsIncludingDeleted()
-      .map((element) => {
-        if (this.collab.fileManager.shouldUpdateImageElementStatus(element)) {
-          isChanged = true;
-          // this will signal collaborators to pull image data from server
-          // (using mutation instead of newElementWith otherwise it'd break
-          // in-progress dragging)
-          return newElementWith(element, { status: "saved" });
-        }
-        return element;
-      });
-
+    const markSaved = (element: OrderedExcalidrawElement) => {
+      if (this.collab.fileManager.shouldUpdateImageElementStatus(element)) {
+        isChanged = true;
+        // this will signal collaborators to pull image data from server
+        // (using mutation instead of newElementWith otherwise it'd break
+        // in-progress dragging)
+        return newElementWith(element, { status: "saved" });
+      }
+      return element;
+    };
+    const api = this.collab.excalidrawAPI;
+    const newElements = api.getSceneElementsIncludingDeleted().map(markSaved);
+    const pages = api.getAppState().pages.map((page) => ({
+      ...page,
+      elements: page.elements.map(markSaved),
+    }));
     if (isChanged) {
       this.collab.excalidrawAPI.updateScene({
         elements: newElements,
+        appState: { pages },
         captureUpdate: CaptureUpdateAction.NEVER,
       });
     }
@@ -151,26 +160,33 @@ class Portal {
     // sync out only the elements we think we need to to save bandwidth.
     // periodically we'll resync the whole thing to make sure no one diverges
     // due to a dropped message (server goes down etc).
-    const syncableElements = elements.reduce((acc, element) => {
-      if (
-        (syncAll ||
-          !this.broadcastedElementVersions.has(element.id) ||
-          element.version > this.broadcastedElementVersions.get(element.id)!) &&
-        isSyncableElement(element)
-      ) {
-        acc.push(element);
-      }
-      return acc;
-    }, [] as SyncableExcalidrawElement[]);
+    const filter = (elements: readonly OrderedExcalidrawElement[]) =>
+      elements.reduce((acc, element) => {
+        if (
+          (syncAll ||
+            !this.broadcastedElementVersions.has(element.id) ||
+            element.version >
+              this.broadcastedElementVersions.get(element.id)!) &&
+          isSyncableElement(element)
+        ) {
+          acc.push(element);
+        }
+        return acc;
+      }, [] as SyncableExcalidrawElement[]);
 
     const data: SocketUpdateDataSource[typeof updateType] = {
       type: updateType,
-      payload: {
-        elements: syncableElements,
-      },
+      payload: sharedScene(
+        elements,
+        this.collab.excalidrawAPI.getAppState(),
+        filter,
+      ),
     };
 
-    for (const syncableElement of syncableElements) {
+    for (const syncableElement of [
+      ...data.payload.elements,
+      ...(data.payload.appState?.pages.flatMap((page) => page.elements) ?? []),
+    ]) {
       this.broadcastedElementVersions.set(
         syncableElement.id,
         syncableElement.version,
@@ -208,6 +224,7 @@ class Portal {
         type: WS_SUBTYPES.MOUSE_LOCATION,
         payload: {
           socketId: this.socket.id as SocketId,
+          pageId: this.collab.excalidrawAPI.getAppState().activePageId,
           pointer: payload.pointer,
           button: payload.button || "up",
           selectedElementIds:

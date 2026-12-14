@@ -10,6 +10,7 @@
  *   (localStorage, indexedDB).
  */
 
+import { getDocumentElements } from "@excalidraw/element/pages";
 import { clearAppStateForLocalStorage } from "@excalidraw/excalidraw/appState";
 import {
   CANVAS_SEARCH_TAB,
@@ -78,7 +79,13 @@ const saveDataStateToLocalStorage = (
     localStorageQuotaExceededAtom,
   );
   try {
-    const _appState = clearAppStateForLocalStorage(appState);
+    const _appState = clearAppStateForLocalStorage({
+      ...appState,
+      pages: appState.pages.map((page) => ({
+        ...page,
+        elements: getNonDeletedElements(page.elements),
+      })),
+    });
 
     if (
       _appState.openSidebar?.name === DEFAULT_SIDEBAR.name &&
@@ -132,7 +139,7 @@ export class LocalData {
       saveDataStateToLocalStorage(elements, appState);
 
       await this.fileStorage.saveFiles({
-        elements,
+        elements: getDocumentElements(elements, appState.pages),
         files,
       });
       onFilesSaved();

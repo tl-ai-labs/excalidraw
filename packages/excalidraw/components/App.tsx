@@ -209,6 +209,8 @@ import {
   isNonDeletedElement,
 } from "@excalidraw/element";
 
+import { newPage } from "@excalidraw/element/pages";
+
 import type { GlobalPoint, LocalPoint } from "@excalidraw/math";
 
 import type {
@@ -243,6 +245,8 @@ import type {
 } from "@excalidraw/element";
 
 import type { Mutable, ValueOf } from "@excalidraw/common/utility-types";
+
+import type { DrawingPage } from "@excalidraw/element/pages";
 
 import {
   actionAddToLibrary,
@@ -403,6 +407,8 @@ import { ContextMenu, CONTEXT_MENU_SEPARATOR } from "./ContextMenu";
 import { activeEyeDropperAtom } from "./EyeDropper";
 import { FileDropOverlay } from "./FileDropOverlay";
 import { ViewportStatusBorder } from "./ViewportStatusFrame/ViewportStatusFrame";
+
+import { PageTabs } from "./PageTabs";
 import LayerUI from "./LayerUI";
 import { ElementCanvasButton } from "./MagicButton";
 import { SVGLayer } from "./SVGLayer";
@@ -2494,6 +2500,21 @@ class App extends React.Component<AppProps, AppState> {
                           >
                             {this.props.children}
                           </LayerUI>
+                          {this.isDefaultUIEnabled() &&
+                            this.isInteractionEnabled() &&
+                            !this.state.zenModeEnabled &&
+                            (!this.state.viewModeEnabled ||
+                              this.state.pages.length > 1) && (
+                              <PageTabs
+                                pages={this.state.pages}
+                                active={this.state.activePageId}
+                                readOnly={this.state.viewModeEnabled}
+                                onSwitch={this.selectPageTab}
+                                onCreate={this.createPage}
+                                onDelete={this.deletePage}
+                                onEdit={this.editPage}
+                              />
+                            )}
 
                           <div className="excalidraw-textEditorContainer" />
                           <div className="excalidraw-contextMenuContainer" />
@@ -3131,7 +3152,22 @@ class App extends React.Component<AppProps, AppState> {
       return;
     }
 
-    this.store.scheduleAction(actionResult.captureUpdate);
+    const incomingPages = actionResult.appState?.pages;
+    if (
+      actionResult.elements &&
+      incomingPages &&
+      incomingPages !== this.state.pages &&
+      (incomingPages.length > 1 ||
+        this.state.pages.length > 1 ||
+        actionResult.appState?.activePageId !== this.state.activePageId)
+    ) {
+      // Replacing a document cannot be represented by a single page delta.
+      this.resetHistory();
+      this.resetStore();
+      this.store.scheduleAction(CaptureUpdateAction.NEVER);
+    } else {
+      this.store.scheduleAction(actionResult.captureUpdate);
+    }
 
     let didUpdate = false;
 
@@ -3537,6 +3573,139 @@ class App extends React.Component<AppProps, AppState> {
       this.setActiveTool(forcedTool);
     }
   };
+
+  private pageViewState = (target?: DrawingPage) => ({
+    newElement: null,
+    resizingElement: null,
+    selectedElementsAreBeingDragged: false,
+    isResizing: false,
+    isRotating: false,
+    snapLines: [],
+    textToolHover: null,
+    shouldCacheIgnoreZoom: false,
+    scrollX: target?.viewport?.scrollX ?? 0,
+    scrollY: target?.viewport?.scrollY ?? 0,
+    zoom: { value: getNormalizedZoom(target?.viewport?.zoom ?? 1) },
+    selectedElementIds: {},
+    previousSelectedElementIds: {},
+    selectedGroupIds: {},
+    hoveredElementIds: {},
+    editingGroupId: null,
+    selectedLinearElement: null,
+    editingTextElement: null,
+    editingFrame: null,
+    frameToHighlight: null,
+    selectionElement: null,
+    multiElement: null,
+    activeEmbeddable: null,
+    elementsToHighlight: null,
+    isCropping: false,
+    croppingElementId: null,
+    activeLockedId: null,
+    lockedMultiSelections: {},
+    suggestedBinding: null,
+    contextMenu: null,
+    showWelcomeScreen: false,
+  });
+
+  private createPage = () => {
+    const { pages } = this.state;
+    let number = pages.length + 1;
+    const names = new Set(pages.map((page) => page.name));
+    while (names.has(`Page ${number}`)) {
+      number++;
+    }
+    const page = newPage(
+      nanoid(),
+      `Page ${number}`,
+      pages[pages.length - 1].position + 1,
+    );
+    this.mountPage({ id: page.id, pages: [...pages, page] });
+  };
+
+  private editPage = (updated: DrawingPage) => {
+    this.setState(({ pages }) => ({
+      pages: pages
+        .map((page) =>
+          page.id === updated.id
+            ? {
+                ...page,
+                name: updated.name,
+                position: updated.position,
+                version: page.version + 1,
+                nonce: nanoid(),
+              }
+            : page,
+        )
+        .sort((a, b) => a.position - b.position),
+    }));
+  };
+
+  private deletePage = () => {
+    const { pages, activePageId } = this.state;
+    if (pages.length <= 1) {
+      return;
+    }
+    const index = pages.findIndex((page) => page.id === activePageId);
+    this.mountPage({
+      id: (pages[index + 1] ?? pages[index - 1]).id,
+      pages: pages.filter((page) => page.id !== activePageId),
+    });
+  };
+
+  private selectPageTab = (id: string) => {
+    this.updateEditorAtom(searchItemInFocusAtom, null);
+    this.switchPage(id);
+  };
+
+  public switchPage = (id: string) =>
+    this.mountPage({ id, pages: this.state.pages });
+  private mountPage = withBatchedUpdates(
+    ({ id, pages }: { id: string; pages: readonly DrawingPage[] }) => {
+      const { activePageId, scrollX, scrollY, zoom } = this.state;
+      const target = pages.find((page) => page.id === id);
+      if (
+        !target ||
+        id === activePageId ||
+        this.state.newElement ||
+        this.state.selectedElementsAreBeingDragged
+      ) {
+        return;
+      }
+      const elements = this.scene.getElementsIncludingDeleted();
+      if (pages.length !== this.state.pages.length) {
+        this.updateEditorAtom(searchItemInFocusAtom, null);
+      }
+      const deleted = !pages.some((page) => page.id === activePageId);
+      this.viewport.cancelAnimations();
+      this.history.switchPage(
+        activePageId,
+        id,
+        pages.map((page) => page.id),
+      );
+      this.store.clear();
+      this.store.scheduleAction(CaptureUpdateAction.NEVER);
+      this.scene.replaceAllElements(target.elements);
+      this.setState({
+        activePageId: id,
+        deletedPageIds: deleted
+          ? [...this.state.deletedPageIds, activePageId]
+          : this.state.deletedPageIds,
+        pages: pages.map((page) =>
+          page.id === activePageId
+            ? {
+                ...page,
+                elements,
+                viewport: { scrollX, scrollY, zoom: zoom.value },
+              }
+            : page.id === id
+            ? { ...page, elements: [], viewport: undefined }
+            : page,
+        ),
+        ...this.pageViewState(target),
+      });
+    },
+  );
 
   private resetHistory = () => {
     this.history.clear();
@@ -4991,6 +5160,27 @@ class App extends React.Component<AppProps, AppState> {
     }) => {
       const { elements, appState, collaborators, captureUpdate } = sceneData;
 
+      const incoming: Partial<AppState> | null | undefined = appState;
+      if (
+        incoming?.activePageId &&
+        incoming.activePageId !== this.state.activePageId &&
+        incoming.pages &&
+        elements
+      ) {
+        // A peer deleted our page, or another browser tab changed pages.
+        this.viewport.cancelAnimations();
+        this.history.switchPage(
+          this.state.activePageId,
+          incoming.activePageId,
+          incoming.pages.map((page) => page.id),
+        );
+        this.store.clear();
+        this.setState(
+          this.pageViewState(
+            this.state.pages.find((page) => page.id === incoming.activePageId),
+          ),
+        );
+      }
       if (captureUpdate) {
         const nextElements = elements ? elements : undefined;
         const observedAppState = appState

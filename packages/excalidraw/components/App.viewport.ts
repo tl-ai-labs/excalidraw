@@ -942,7 +942,9 @@ export class AppViewport {
     AnimationController.cancel(this.scrollToContentAnimationKey);
   };
 
-  destroy = () => {
+  destroy = () => this.cancelAnimations();
+
+  cancelAnimations = () => {
     this.cancelTransition();
     AnimationController.cancel(this.snapBackAnimationKey);
     this.snapBackDebounced.cancel();

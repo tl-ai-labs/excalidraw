@@ -101,6 +101,9 @@ export const actionClearCanvas = register({
       ),
       appState: {
         ...getDefaultAppState(),
+        pages: appState.pages,
+        activePageId: appState.activePageId,
+        deletedPageIds: appState.deletedPageIds,
         files: {},
         theme: appState.theme,
         penMode: appState.penMode,

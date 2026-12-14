@@ -1,3 +1,4 @@
+import { getDocumentElements } from "@excalidraw/element/pages";
 import {
   compressData,
   decompressData,
@@ -37,6 +38,8 @@ import {
 
 import { encodeFilesForUpload } from "./FileManager";
 import { saveFilesToFirebase } from "./firebase";
+
+import type { SharedScene } from "./pages";
 
 import type { WS_SUBTYPES } from "../app_constants";
 
@@ -82,20 +85,17 @@ export type SocketUpdateDataSource = {
   };
   SCENE_INIT: {
     type: WS_SUBTYPES.INIT;
-    payload: {
-      elements: readonly OrderedExcalidrawElement[];
-    };
+    payload: SharedScene;
   };
   SCENE_UPDATE: {
     type: WS_SUBTYPES.UPDATE;
-    payload: {
-      elements: readonly OrderedExcalidrawElement[];
-    };
+    payload: SharedScene;
   };
   MOUSE_LOCATION: {
     type: WS_SUBTYPES.MOUSE_LOCATION;
     payload: {
       socketId: SocketId;
+      pageId?: string;
       pointer: { x: number; y: number; tool: "pointer" | "laser" };
       button: "down" | "up";
       selectedElementIds: AppState["selectedElementIds"];
@@ -261,7 +261,7 @@ export const exportToBackend = async (
 
   try {
     const filesMap = new Map<FileId, BinaryFileData>();
-    for (const element of elements) {
+    for (const element of getDocumentElements(elements, appState.pages)) {
       if (isInitializedImageElement(element) && files[element.fileId]) {
         filesMap.set(element.fileId, files[element.fileId]);
       }

@@ -1,12 +1,7 @@
-import {
-  CaptureUpdateAction,
-  getSceneVersion,
-  restoreElements,
-  zoomToFitBounds,
-  reconcileElements,
-} from "@excalidraw/excalidraw";
+import { getDocumentElements } from "@excalidraw/element/pages";
+import { CaptureUpdateAction, zoomToFitBounds } from "@excalidraw/excalidraw";
 import { ErrorDialog } from "@excalidraw/excalidraw/components/ErrorDialog";
-import { APP_NAME, cloneJSON, EVENT, toBrandedType } from "@excalidraw/common";
+import { APP_NAME, cloneJSON, EVENT } from "@excalidraw/common";
 import {
   IDLE_THRESHOLD,
   ACTIVE_THRESHOLD,
@@ -30,12 +25,6 @@ import { withBatchedUpdates } from "@excalidraw/excalidraw/reactUtils";
 import throttle from "lodash.throttle";
 import { PureComponent } from "react";
 
-import { bumpElementVersions } from "@excalidraw/excalidraw/data/restore";
-
-import type {
-  ReconciledExcalidrawElement,
-  RemoteExcalidrawElement,
-} from "@excalidraw/excalidraw/data/reconcile";
 import type { ImportedDataState } from "@excalidraw/excalidraw/data/types";
 import type {
   ExcalidrawElement,
@@ -52,6 +41,8 @@ import type {
   UserToFollow,
 } from "@excalidraw/excalidraw/types";
 import type { Mutable, ValueOf } from "@excalidraw/common/utility-types";
+
+import { mergePages, documentVersion, restoreSharedScene } from "../data/pages";
 
 import { appJotaiStore, atom } from "../app-jotai";
 import {
@@ -91,6 +82,8 @@ import { resetBrowserStateVersions } from "../data/tabSync";
 
 import { collabErrorIndicatorAtom } from "./CollabError";
 import Portal from "./Portal";
+
+import type { SharedScene } from "../data/pages";
 
 import type {
   SocketUpdateDataSource,
@@ -137,6 +130,11 @@ interface CollabProps {
   excalidrawAPI: ExcalidrawImperativeAPI;
 }
 
+const resetImageStatus = (element: OrderedExcalidrawElement) =>
+  isImageElement(element) && element.status === "saved"
+    ? newElementWith(element, { status: "pending" })
+    : element;
+
 class Collab extends PureComponent<CollabProps, CollabState> {
   portal: Portal;
   fileManager: FileManager;
@@ -145,7 +143,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
   idleTimeoutId: number | null;
 
   private socketInitializationTimer?: number;
-  private lastBroadcastedOrReceivedSceneVersion: number = -1;
+  private lastBroadcastedOrReceivedSceneVersion = "";
   private collaborators = new Map<SocketId, Collaborator>();
   /** the socket ids of the users following the current user */
   private followedBy = new Set<SocketId>();
@@ -345,7 +343,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
       this.resetErrorIndicator();
 
       if (this.isCollaborating() && storedElements) {
-        this.handleRemoteSceneUpdate(this._reconcileElements(storedElements));
+        this.handleRemoteSceneUpdate(storedElements);
       }
     } catch (error: any) {
       const errorMessage = /is longer than.*?bytes/.test(error.message)
@@ -405,24 +403,22 @@ class Collab extends PureComponent<CollabProps, CollabState> {
 
       LocalData.fileStorage.reset();
 
-      const elements = this.excalidrawAPI
-        .getSceneElementsIncludingDeleted()
-        .map((element) => {
-          if (isImageElement(element) && element.status === "saved") {
-            return newElementWith(element, { status: "pending" });
-          }
-          return element;
-        });
-
-      this.excalidrawAPI.updateScene({
-        elements,
+      const api = this.excalidrawAPI;
+      api.updateScene({
+        elements: api.getSceneElementsIncludingDeleted().map(resetImageStatus),
+        appState: {
+          pages: api.getAppState().pages.map((page) => ({
+            ...page,
+            elements: page.elements.map(resetImageStatus),
+          })),
+        },
         captureUpdate: CaptureUpdateAction.NEVER,
       });
     }
   };
 
   private destroySocketClient = (opts?: { isUnload: boolean }) => {
-    this.lastBroadcastedOrReceivedSceneVersion = -1;
+    this.lastBroadcastedOrReceivedSceneVersion = "";
     this.portal.close();
     this.fileManager.reset();
     this.followedBy = new Set();
@@ -560,12 +556,15 @@ class Collab extends PureComponent<CollabProps, CollabState> {
       // when joining existing room, don't merge it with current scene data
       this.excalidrawAPI.resetScene();
     } else {
-      const elements = this.excalidrawAPI.getSceneElements().map((element) => {
-        if (isImageElement(element) && element.status === "saved") {
-          return newElementWith(element, { status: "pending" });
-        }
-        return element;
-      });
+      const elements = this.excalidrawAPI
+        .getSceneElements()
+        .map(resetImageStatus);
+      const pages = this.excalidrawAPI.getAppState().pages.map((page) => ({
+        ...page,
+        elements: page.elements
+          .filter((el) => !el.isDeleted)
+          .map(resetImageStatus),
+      }));
       // remove deleted elements from elements array to ensure we don't
       // expose potentially sensitive user data in case user manually deletes
       // existing elements (or clears scene), which would otherwise be persisted
@@ -573,6 +572,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
       this.excalidrawAPI.updateScene({
         elements,
         captureUpdate: CaptureUpdateAction.NEVER,
+        appState: { pages },
       });
 
       this.saveCollabRoomToFirebase(getSyncableElements(elements));
@@ -605,28 +605,16 @@ class Collab extends PureComponent<CollabProps, CollabState> {
           case WS_SUBTYPES.INIT: {
             if (!this.portal.socketInitialized) {
               this.initializeRoom({ fetchScene: false });
-              const remoteElements = toBrandedType<
-                readonly RemoteExcalidrawElement[]
-              >(decryptedData.payload.elements);
-              const reconciledElements =
-                this._reconcileElements(remoteElements);
-              this.handleRemoteSceneUpdate(reconciledElements);
-              // noop if already resolved via init from firebase
-              scenePromise.resolve({
-                elements: reconciledElements,
-                scrollToContent: true,
-              });
+              const scene = this.handleRemoteSceneUpdate(
+                decryptedData.payload,
+                true,
+              );
+              scenePromise.resolve({ ...scene, scrollToContent: true });
             }
             break;
           }
           case WS_SUBTYPES.UPDATE:
-            this.handleRemoteSceneUpdate(
-              this._reconcileElements(
-                toBrandedType<readonly RemoteExcalidrawElement[]>(
-                  decryptedData.payload.elements,
-                ),
-              ),
-            );
+            this.handleRemoteSceneUpdate(decryptedData.payload);
             break;
           case WS_SUBTYPES.MOUSE_LOCATION: {
             const { pointer, button, username, selectedElementIds } =
@@ -638,6 +626,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
               decryptedData.payload.socketID;
 
             this.updateCollaborator(socketId, {
+              pageId: decryptedData.payload.pageId,
               pointer,
               button,
               selectedElementIds,
@@ -742,20 +731,17 @@ class Collab extends PureComponent<CollabProps, CollabState> {
       this.excalidrawAPI.resetScene();
 
       try {
-        const elements = await loadFromFirebase(
+        const scene = await loadFromFirebase(
           roomLinkData.roomId,
           roomLinkData.roomKey,
           this.portal.socket,
         );
-        if (elements) {
-          this.setLastBroadcastedOrReceivedSceneVersion(
-            getSceneVersion(elements),
+        if (scene) {
+          this.lastBroadcastedOrReceivedSceneVersion = documentVersion(
+            scene.elements,
+            scene.appState,
           );
-
-          return {
-            elements,
-            scrollToContent: true,
-          };
+          return { ...scene, scrollToContent: true };
         }
       } catch (error: any) {
         // log the error and move on. other peers will sync us the scene.
@@ -769,44 +755,13 @@ class Collab extends PureComponent<CollabProps, CollabState> {
     return null;
   };
 
-  private _reconcileElements = (
-    remoteElements: readonly RemoteExcalidrawElement[],
-  ): ReconciledExcalidrawElement[] => {
-    const appState = this.excalidrawAPI.getAppState();
-
-    const existingElements = this.getSceneElementsIncludingDeleted();
-
-    // NOTE ideally we restore _after_ reconciliation but we can't do that
-    // as we'd regenerate even elements such as appState.newElement which would
-    // break the state
-    remoteElements = restoreElements(remoteElements, existingElements);
-
-    let reconciledElements = reconcileElements(
-      existingElements,
-      remoteElements,
-      appState,
-    );
-
-    reconciledElements = bumpElementVersions(
-      reconciledElements,
-      existingElements,
-    );
-
-    // Avoid broadcasting to the rest of the collaborators the scene
-    // we just received!
-    // Note: this needs to be set before updating the scene as it
-    // synchronously calls render.
-    this.setLastBroadcastedOrReceivedSceneVersion(
-      getSceneVersion(reconciledElements),
-    );
-
-    return reconciledElements;
-  };
-
   private loadImageFiles = throttle(async () => {
     const { loadedFiles, erroredFiles } =
       await this.fetchImageFilesFromFirebase({
-        elements: this.excalidrawAPI.getSceneElementsIncludingDeleted(),
+        elements: getDocumentElements(
+          this.excalidrawAPI.getSceneElementsIncludingDeleted(),
+          this.excalidrawAPI.getAppState().pages,
+        ),
       });
 
     this.excalidrawAPI.addFiles(loadedFiles);
@@ -818,15 +773,24 @@ class Collab extends PureComponent<CollabProps, CollabState> {
     });
   }, LOAD_IMAGES_TIMEOUT);
 
-  private handleRemoteSceneUpdate = (
-    elements: ReconciledExcalidrawElement[],
-  ) => {
+  private handleRemoteSceneUpdate = (remote: SharedScene, initial = false) => {
+    const scene = initial
+      ? restoreSharedScene(remote)
+      : mergePages(
+          this.getSceneElementsIncludingDeleted(),
+          this.excalidrawAPI.getAppState(),
+          remote,
+        );
+    this.lastBroadcastedOrReceivedSceneVersion = documentVersion(
+      scene.elements,
+      scene.appState,
+    );
     this.excalidrawAPI.updateScene({
-      elements,
+      ...scene,
       captureUpdate: CaptureUpdateAction.NEVER,
     });
-
     this.loadImageFiles();
+    return scene;
   };
 
   private onPointerMove = () => {
@@ -928,14 +892,6 @@ class Collab extends PureComponent<CollabProps, CollabState> {
     });
   };
 
-  public setLastBroadcastedOrReceivedSceneVersion = (version: number) => {
-    this.lastBroadcastedOrReceivedSceneVersion = version;
-  };
-
-  public getLastBroadcastedOrReceivedSceneVersion = () => {
-    return this.lastBroadcastedOrReceivedSceneVersion;
-  };
-
   public getSceneElementsIncludingDeleted = () => {
     return this.excalidrawAPI.getSceneElementsIncludingDeleted();
   };
@@ -969,12 +925,10 @@ class Collab extends PureComponent<CollabProps, CollabState> {
   };
 
   broadcastElements = (elements: readonly OrderedExcalidrawElement[]) => {
-    if (
-      getSceneVersion(elements) >
-      this.getLastBroadcastedOrReceivedSceneVersion()
-    ) {
+    const version = documentVersion(elements, this.excalidrawAPI.getAppState());
+    if (version !== this.lastBroadcastedOrReceivedSceneVersion) {
       this.portal.broadcastScene(WS_SUBTYPES.UPDATE, elements, false);
-      this.lastBroadcastedOrReceivedSceneVersion = getSceneVersion(elements);
+      this.lastBroadcastedOrReceivedSceneVersion = version;
       this.queueBroadcastAllElements();
     }
   };
@@ -990,12 +944,6 @@ class Collab extends PureComponent<CollabProps, CollabState> {
       this.excalidrawAPI.getSceneElementsIncludingDeleted(),
       true,
     );
-    const currentVersion = this.getLastBroadcastedOrReceivedSceneVersion();
-    const newVersion = Math.max(
-      currentVersion,
-      getSceneVersion(this.getSceneElementsIncludingDeleted()),
-    );
-    this.setLastBroadcastedOrReceivedSceneVersion(newVersion);
   }, SYNC_FULL_SCENE_INTERVAL_MS);
 
   queueSaveToFirebase = throttle(

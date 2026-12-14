@@ -1,3 +1,4 @@
+import { getDocumentElements } from "@excalidraw/element/pages";
 import {
   EXPORT_DATA_TYPES,
   getExportSource,
@@ -55,6 +56,26 @@ export const serializeAsJSON = (
   files: BinaryFiles,
   type: "local" | "database",
 ): string => {
+  if (
+    appState.pages &&
+    appState.scrollX !== undefined &&
+    appState.scrollY !== undefined &&
+    appState.zoom
+  ) {
+    const viewport = {
+      scrollX: appState.scrollX,
+      scrollY: appState.scrollY,
+      zoom: appState.zoom.value,
+    };
+    appState = {
+      ...appState,
+      pages: appState.pages.map((page) =>
+        page.id === appState.activePageId
+          ? { ...page, viewport }
+          : { ...page, elements: page.elements.filter((el) => !el.isDeleted) },
+      ),
+    };
+  }
   const data: ExportedDataState = {
     type: EXPORT_DATA_TYPES.excalidraw,
     version: VERSIONS.excalidraw,
@@ -66,7 +87,10 @@ export const serializeAsJSON = (
         : clearAppStateForDatabase(appState),
     files:
       type === "local"
-        ? filterOutDeletedFiles(elements, files)
+        ? filterOutDeletedFiles(
+            getDocumentElements(elements, appState.pages),
+            files,
+          )
         : // will be stripped from JSON
           undefined,
   };

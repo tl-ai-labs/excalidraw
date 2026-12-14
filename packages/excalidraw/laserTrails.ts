@@ -69,7 +69,11 @@ export class LaserTrails implements Trail {
     for (const [key, trail] of this.collabTrails) {
       const collaborator = collaborators?.get(key);
 
-      if (!collaborator) {
+      if (
+        !collaborator ||
+        (collaborator.pageId &&
+          collaborator.pageId !== this.app.state.activePageId)
+      ) {
         trail.stop();
         this.collabTrails.delete(key);
       }
@@ -85,7 +89,11 @@ export class LaserTrails implements Trail {
 
     for (const [key, collaborator] of collaborators.entries()) {
       // Current user has their own trail drawn via localTrail
-      if (collaborator.isCurrentUser) {
+      if (
+        collaborator.isCurrentUser ||
+        (collaborator.pageId &&
+          collaborator.pageId !== this.app.state.activePageId)
+      ) {
         continue;
       }
 

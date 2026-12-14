@@ -99,8 +99,17 @@ export class History {
     [HistoryChangedEvent]
   >();
 
-  public readonly undoStack: HistoryDelta[] = [];
-  public readonly redoStack: HistoryDelta[] = [];
+  private stacks: { undo: HistoryDelta[]; redo: HistoryDelta[] } = {
+    undo: [],
+    redo: [],
+  };
+
+  public get undoStack() {
+    return this.stacks.undo;
+  }
+  public get redoStack() {
+    return this.stacks.redo;
+  }
 
   public get isUndoStackEmpty() {
     return this.undoStack.length === 0;
@@ -112,7 +121,27 @@ export class History {
 
   constructor(private readonly store: Store) {}
 
+  private readonly pageStacks = new Map<
+    string,
+    { undo: HistoryDelta[]; redo: HistoryDelta[] }
+  >();
+
+  public switchPage(from: string, to: string, remaining: readonly string[]) {
+    this.pageStacks.set(from, this.stacks);
+    this.stacks = this.pageStacks.get(to) ?? { undo: [], redo: [] };
+    this.pageStacks.delete(to);
+    for (const id of this.pageStacks.keys()) {
+      if (!remaining.includes(id)) {
+        this.pageStacks.delete(id);
+      }
+    }
+    this.onHistoryChangedEmitter.trigger(
+      new HistoryChangedEvent(this.isUndoStackEmpty, this.isRedoStackEmpty),
+    );
+  }
+
   public clear() {
+    this.pageStacks.clear();
     this.undoStack.length = 0;
     this.redoStack.length = 0;
   }

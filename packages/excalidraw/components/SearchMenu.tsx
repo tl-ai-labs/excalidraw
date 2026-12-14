@@ -61,6 +61,7 @@ export const searchItemInFocusAtom = atom<number | null>(null);
 const SEARCH_DEBOUNCE = 350;
 
 type SearchMatchItem = {
+  pageName?: string;
   element: ExcalidrawTextElement | ExcalidrawFrameLikeElement;
   searchQuery: SearchQuery;
   index: number;
@@ -197,6 +198,13 @@ export const SearchMenu = () => {
       const match = searchMatches.items[focusIndex];
 
       if (match) {
+        const page = app.state.pages.find((page) =>
+          page.elements.some((el) => el.id === match.element.id),
+        );
+        if (page) {
+          app.switchPage(page.id);
+          return;
+        }
         const zoomValue = app.state.zoom.value;
 
         const matchAsElement = newTextElement({
@@ -432,6 +440,7 @@ export const SearchMenu = () => {
 };
 
 const ListItem = (props: {
+  pageName?: string;
   preview: SearchMatchItem["preview"];
   searchQuery: SearchQuery;
   highlighted: boolean;
@@ -459,11 +468,12 @@ const ListItem = (props: {
       onClick={props.onClick}
       ref={(ref) => {
         if (props.highlighted) {
-          ref?.scrollIntoView({ behavior: "auto", block: "nearest" });
+          ref?.scrollIntoView?.({ behavior: "auto", block: "nearest" });
         }
       }}
     >
       <div className="preview-text">
+        {props.pageName && <small>{props.pageName} · </small>}
         {preview.flatMap((text, idx) => (
           <Fragment key={idx}>{idx === 2 ? <b>{text}</b> : text}</Fragment>
         ))}
@@ -503,6 +513,7 @@ const MatchListBase = (props: MatchListProps) => {
             <ListItem
               key={searchMatch.element.id + searchMatch.index}
               searchQuery={props.searchQuery}
+              pageName={searchMatch.pageName}
               preview={searchMatch.preview}
               highlighted={index === props.focusIndex}
               onClick={() => props.onItemClick(index)}
@@ -523,6 +534,7 @@ const MatchListBase = (props: MatchListProps) => {
             <ListItem
               key={searchMatch.element.id + searchMatch.index}
               searchQuery={props.searchQuery}
+              pageName={searchMatch.pageName}
               preview={searchMatch.preview}
               highlighted={index + frameNameMatches.length === props.focusIndex}
               onClick={() => props.onItemClick(index + frameNameMatches.length)}
@@ -800,7 +812,19 @@ const handleSearch = debounce(
       return;
     }
 
-    const elements = app.scene.getNonDeletedElements();
+    const pageNames = new Map<string, string>();
+    const elements = app.state.pages.flatMap((page) => {
+      const items =
+        page.id === app.state.activePageId
+          ? [...app.scene.getNonDeletedElements()]
+          : page.elements.filter((el) => !el.isDeleted);
+      if (app.state.pages.length > 1) {
+        for (const item of items) {
+          pageNames.set(item.id, page.name);
+        }
+      }
+      return items;
+    });
     const texts = elements.filter((el) =>
       isTextElement(el),
     ) as ExcalidrawTextElement[];
@@ -831,6 +855,7 @@ const handleSearch = debounce(
 
         if (matchedLines.length > 0) {
           textMatches.push({
+            pageName: pageNames.get(textEl.id),
             element: textEl,
             searchQuery,
             preview,
@@ -859,6 +884,7 @@ const handleSearch = debounce(
 
         if (matchedLines.length > 0) {
           frameMatches.push({
+            pageName: pageNames.get(frame.id),
             element: frame,
             searchQuery,
             preview,
@@ -876,12 +902,11 @@ const handleSearch = debounce(
     // putting frame matches first
     const matchItems: SearchMatchItem[] = [...frameMatches, ...textMatches];
 
-    const focusIndex =
-      matchItems.findIndex((matchItem) =>
-        visibleIds.has(matchItem.element.id),
-      ) ?? null;
+    const focusIndex = matchItems.findIndex((item) =>
+      visibleIds.has(item.element.id),
+    );
 
-    cb(matchItems, focusIndex);
+    cb(matchItems, focusIndex < 0 ? null : focusIndex);
   },
   SEARCH_DEBOUNCE,
 );

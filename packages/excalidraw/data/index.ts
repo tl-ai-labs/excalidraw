@@ -187,7 +187,12 @@ export const exportCanvas = async (
         import("./image").then(({ encodePngMetadata }) =>
           encodePngMetadata({
             blob,
-            metadata: serializeAsJSON(elements, appState, files, "local"),
+            metadata: serializeAsJSON(
+              elements,
+              { ...appState, pages: undefined, activePageId: undefined },
+              files,
+              "local",
+            ),
           }),
         ),
       );
