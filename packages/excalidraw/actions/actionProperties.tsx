@@ -27,6 +27,7 @@ import {
 } from "@excalidraw/common";
 
 import {
+  normalizeTextStyles,
   canBecomePolygon,
   normalizeStickyNote,
   getNonDeletedElements,
@@ -58,6 +59,7 @@ import {
   isElbowArrow,
   isLinearElement,
   isLineElement,
+  isStickyNoteBoundText,
   isStickyNoteElement,
   isTextElement,
   isUsingAdaptiveRadius,
@@ -363,13 +365,117 @@ const changeFontSize = (
 
 // -----------------------------------------------------------------------------
 
+const getStyleSelection = (app: AppClassProperties) => {
+  const id = app.state.editingTextElement?.id;
+  const editor =
+    id &&
+    app.excalidrawContainerValue.container?.querySelector<HTMLTextAreaElement>(
+      'textarea[data-type="wysiwyg"]',
+    );
+  if (!editor || editor.selectionStart === editor.selectionEnd) {
+    return null;
+  }
+  const { selectionStart: start, selectionEnd: end } = editor;
+  const element = app.scene.getNonDeletedElement(id);
+  if (!element || !isTextElement(element)) {
+    return null;
+  }
+  // Entering a sticky note auto-selects its label. Whole-label picks
+  // continue to set the note's ink and paper, including the footer.
+  if (
+    start === 0 &&
+    end === editor.value.length &&
+    isStickyNoteBoundText(element, app.scene.getNonDeletedElementsMap())
+  ) {
+    return null;
+  }
+  return { element, start, end };
+};
+
+const useStyleSelection = (
+  app: AppClassProperties,
+  kind: "color" | "highlight",
+) => {
+  const id = app.state.editingTextElement?.id;
+  const [, setSelection] = useState("");
+  useEffect(() => {
+    if (!id) {
+      return;
+    }
+    const container = app.excalidrawContainerValue.container;
+    const update = () => {
+      const selection = getStyleSelection(app);
+      setSelection(selection ? `${selection.start}-${selection.end}` : "");
+    };
+    update();
+    container?.addEventListener("select", update, true);
+    container?.addEventListener("input", update, true);
+    app.ownerDocument.addEventListener("selectionchange", update);
+    return () => {
+      container?.removeEventListener("select", update, true);
+      container?.removeEventListener("input", update, true);
+      app.ownerDocument.removeEventListener("selectionchange", update);
+    };
+  }, [id, app]);
+  const selection = getStyleSelection(app);
+  if (!selection) {
+    return undefined;
+  }
+  const { element, start, end } = selection;
+  const ranges = element.textStyles?.filter(
+    (r) => r.kind === kind && r.start < end && r.end > start,
+  );
+  const fallback = kind === "color" ? element.strokeColor : "transparent";
+  if (!ranges?.length) {
+    return fallback;
+  }
+  return ranges[0].start <= start && ranges[0].end >= end
+    ? ranges[0].value ?? fallback
+    : null;
+};
+
+const styleTextSelection = (
+  elements: readonly ExcalidrawElement[],
+  app: AppClassProperties,
+  kind: "color" | "highlight",
+  color: string,
+) => {
+  const selection = getStyleSelection(app);
+  if (!selection) {
+    return null;
+  }
+  const { element, start, end } = selection;
+  return elements.map((el) => {
+    if (el.id !== element.id || !isTextElement(el)) {
+      return el;
+    }
+    const value =
+      kind === "color"
+        ? color === el.strokeColor
+          ? null
+          : color
+        : isTransparent(color)
+        ? null
+        : color;
+    return newElementWith(el, {
+      textStyles: normalizeTextStyles(
+        [
+          ...(el.textStyles ?? []),
+          { start, end, kind, value, version: el.version + 1 },
+        ],
+        el.originalText.length,
+      ),
+    });
+  });
+};
+
 export const actionChangeStrokeColor = register<
   Partial<AppState> & { color?: string }
 >({
   name: "changeStrokeColor",
   label: "labels.stroke",
   trackEvent: false,
-  perform: (elements, appState, value) => {
+  perform: (elements, appState, value, app) => {
     const { color, ...appStateUpdates } = value ?? {};
     if (color === undefined) {
       return {
@@ -379,6 +485,14 @@ export const actionChangeStrokeColor = register<
     }
     // resolved from the state the action runs against — never from the
     // render-time closure of the memoized picker (see `resolveColorTarget`)
+    const styled = styleTextSelection(elements, app, "color", color);
+    if (styled) {
+      return {
+        elements: styled,
+        appState: { ...appState, ...appStateUpdates },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      };
+    }
     const target = resolveColorTarget(appState, elements, "strokeColor");
     const elementsMap = arrayToMap(elements);
 
@@ -410,6 +524,7 @@ export const actionChangeStrokeColor = register<
   },
   PanelComponent: ({ elements, appState, updateData, app }) => {
     const { stylesPanelMode } = getStylesPanelInfo(app);
+    const selectionColor = useStyleSelection(app, "color");
     const target = resolveColorTarget(appState, elements, "strokeColor");
     // a note has no stroke: its "stroke" is the ink of its text and footer
     const label =
@@ -425,13 +540,18 @@ export const actionChangeStrokeColor = register<
           excludedColors={target.excludedColors}
           type="elementStroke"
           label={label}
-          color={getFormValue(
-            elements,
-            app,
-            (element) => element.strokeColor,
-            true,
-            (hasSelection) => (!hasSelection ? target.currentValue : null),
-          )}
+          color={
+            selectionColor !== undefined
+              ? selectionColor
+              : getFormValue(
+                  elements,
+                  app,
+                  (element) => element.strokeColor,
+                  true,
+                  (hasSelection) =>
+                    !hasSelection ? target.currentValue : null,
+                )
+          }
           onChange={(color) => updateData({ color })}
           elements={elements}
           appState={appState}
@@ -454,6 +574,14 @@ export const actionChangeBackgroundColor = register<
       return {
         appState: { ...appState, ...appStateUpdates },
         captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      };
+    }
+    const styled = styleTextSelection(elements, app, "highlight", color);
+    if (styled) {
+      return {
+        elements: styled,
+        appState: { ...appState, ...appStateUpdates },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       };
     }
     const target = resolveColorTarget(appState, elements, "backgroundColor");
@@ -524,30 +652,48 @@ export const actionChangeBackgroundColor = register<
   PanelComponent: ({ elements, appState, updateData, app }) => {
     const { stylesPanelMode } = getStylesPanelInfo(app);
     const target = resolveColorTarget(appState, elements, "backgroundColor");
+    const highlight = useStyleSelection(app, "highlight");
+    if (
+      appState.editingTextElement &&
+      highlight === undefined &&
+      target.kind !== "sticky"
+    ) {
+      return null;
+    }
+    const label =
+      highlight !== undefined ? t("labels.highlight") : t("labels.background");
     // while editing a note's label the picker shows and sets the note's fill
     const elementsMap = app.scene.getNonDeletedElementsMap();
 
     return (
       <>
-        {stylesPanelMode === "full" && (
-          <h3 aria-hidden="true">{t("labels.background")}</h3>
-        )}
+        {stylesPanelMode === "full" && <h3 aria-hidden="true">{label}</h3>}
         <ColorPicker
           topPicks={target.topPicks}
           palette={target.palette}
           customizableTopPicks={target.customizableTopPicks}
-          excludedColors={target.excludedColors}
+          excludedColors={
+            highlight !== undefined ? undefined : target.excludedColors
+          }
           type="elementBackground"
-          label={t("labels.background")}
-          color={getFormValue(
-            elements,
-            app,
-            (element) =>
-              getColorTargetElement(element, "backgroundColor", elementsMap)
-                .backgroundColor,
-            true,
-            (hasSelection) => (!hasSelection ? target.currentValue : null),
-          )}
+          label={label}
+          color={
+            highlight !== undefined
+              ? highlight
+              : getFormValue(
+                  elements,
+                  app,
+                  (element) =>
+                    getColorTargetElement(
+                      element,
+                      "backgroundColor",
+                      elementsMap,
+                    ).backgroundColor,
+                  true,
+                  (hasSelection) =>
+                    !hasSelection ? target.currentValue : null,
+                )
+          }
           onChange={(color) => updateData({ color })}
           elements={elements}
           appState={appState}

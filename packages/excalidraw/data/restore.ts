@@ -39,6 +39,7 @@ import {
   calculateFixedPointForNonElbowArrowBinding,
   getNonDeletedElements,
   normalizeArrowhead,
+  normalizeTextStyles,
   isPointInElement,
   isValidPolygon,
   projectFixedPointOntoDiagonal,
@@ -582,6 +583,12 @@ export const restoreElement = (
         verticalAlign: element.verticalAlign || DEFAULT_VERTICAL_ALIGN,
         containerId: element.containerId ?? null,
         originalText: element.originalText || text,
+        ...(element.textStyles && {
+          textStyles: normalizeTextStyles(
+            element.textStyles,
+            (element.originalText || text).length,
+          ),
+        }),
         autoResize: element.autoResize ?? true,
         lineHeight,
         labelPosition: isFiniteNumber(element.labelPosition)

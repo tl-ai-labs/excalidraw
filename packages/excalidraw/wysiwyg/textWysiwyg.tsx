@@ -40,7 +40,11 @@ import { getLineHeightInPx } from "@excalidraw/element";
 import { getLineWidth } from "@excalidraw/element";
 import { normalizeText } from "@excalidraw/element";
 import { wrapText } from "@excalidraw/element";
-import { getWrappedTextLines } from "@excalidraw/element";
+import {
+  remapTextStyles,
+  getTextRuns,
+  getWrappedTextLines,
+} from "@excalidraw/element";
 import {
   isArrowElement,
   isBoundToContainer,
@@ -265,7 +269,10 @@ export const textWysiwyg = ({
    * Note: `text`, which can be wrapped and therefore different from `originalText`,
    *       is derived from `originalText`
    */
-  onChange?: (nextOriginalText: string) => void;
+  onChange?: (data: {
+    nextOriginalText: string;
+    textStyles?: ExcalidrawTextElement["textStyles"];
+  }) => void;
   onSubmit: (data: { viaKeyboard: boolean; nextOriginalText: string }) => void;
   getViewportCoords: (x: number, y: number) => [number, number];
   element: ExcalidrawTextElement;
@@ -526,10 +533,46 @@ export const textWysiwyg = ({
         editable.style.fontFamily = getFontFamilyString(updatedTextElement);
       }
 
+      // Keep native selection, IME and caret handling on the textarea.
+      // The layer immediately below it paints only the styled glyphs.
+      const ranges = updatedTextElement.textStyles;
+      preview.hidden = !ranges?.some((range) => range.value);
+      editable.classList.toggle("excalidraw-wysiwyg--styled", !preview.hidden);
+      if (!preview.hidden && ranges) {
+        preview.style.cssText = editable.style.cssText;
+        preview.style.pointerEvents = "none";
+        preview.replaceChildren(
+          ...getTextRuns(editable.value, ranges).map((run) => {
+            const span = ownerDocument.createElement("span");
+            span.textContent = run.text;
+            if (run.color) {
+              span.style.color = applyDarkModeFilter(
+                run.color,
+                appState.theme === THEME.DARK,
+              );
+            }
+            if (run.highlight) {
+              span.style.backgroundColor = applyDarkModeFilter(
+                run.highlight,
+                appState.theme === THEME.DARK,
+              );
+            }
+            return span;
+          }),
+        );
+        editable.style.caretColor = editable.style.color;
+        editable.style.color = "transparent";
+      } else {
+        editable.style.caretColor = "";
+        preview.style.display = "none";
+      }
       app.scene.mutateElement(updatedTextElement, { x: coordX, y: coordY });
     }
   };
 
+  const preview = ownerDocument.createElement("div");
+  preview.setAttribute("aria-hidden", "true");
+  preview.dir = "auto";
   const editable = ownerDocument.createElement("textarea");
 
   editable.dir = "auto";
@@ -850,6 +893,14 @@ export const textWysiwyg = ({
       }
     };
 
+    const selection = () => ({
+      index: editable.selectionStart,
+      length: editable.selectionEnd - editable.selectionStart,
+    });
+    let oldRange: ReturnType<typeof selection> | undefined;
+    editable.onbeforeinput = () => {
+      oldRange = selection();
+    };
     editable.oninput = () => {
       const normalized = normalizeText(editable.value);
       if (editable.value !== normalized) {
@@ -860,7 +911,18 @@ export const textWysiwyg = ({
         editable.selectionStart = selectionStart;
         editable.selectionEnd = selectionStart;
       }
-      onChange(editable.value);
+      const latest = app.scene.getElement<ExcalidrawTextElement>(element.id);
+      const styles =
+        oldRange && latest?.textStyles?.length
+          ? remapTextStyles(
+              latest.textStyles,
+              latest.originalText,
+              editable.value,
+              { oldRange, newRange: selection() },
+            )
+          : undefined;
+      oldRange = undefined;
+      onChange({ nextOriginalText: editable.value, textStyles: styles });
       // once the update, and any scroll it made (see
       // AppText.handleTextWysiwyg), is in the app's state
       queueMicrotask(followCaretFromUnderPanels);
@@ -1091,6 +1153,7 @@ export const textWysiwyg = ({
   const cleanup = () => {
     // remove events to ensure they don't late-fire
     editable.onblur = null;
+    editable.onbeforeinput = null;
     editable.oninput = null;
     editable.onkeydown = null;
 
@@ -1113,6 +1176,7 @@ export const textWysiwyg = ({
     editorBox?.style.removeProperty("left");
     editorBox?.style.removeProperty("right");
 
+    preview.remove();
     editable.remove();
   };
 
@@ -1327,7 +1391,7 @@ export const textWysiwyg = ({
     });
   });
   ownerWindow.addEventListener("beforeunload", handleSubmit);
-  editorBox!.appendChild(editable);
+  editorBox!.append(preview, editable);
 
   return handleSubmit;
 };

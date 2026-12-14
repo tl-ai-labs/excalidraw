@@ -160,7 +160,7 @@ export const SelectedShapeActions = ({
   return (
     <div className="selected-shape-actions">
       <div>{predicates.strokeColor && renderAction("changeStrokeColor")}</div>
-      {predicates.backgroundColor && (
+      {(predicates.backgroundColor || predicates.textHighlight) && (
         <div>{renderAction("changeBackgroundColor")}</div>
       )}
       {predicates.fill && renderAction("changeFillStyle")}
@@ -634,7 +634,7 @@ export const CompactShapeActions = ({
       )}
 
       {/* Background Color (the bucket fill variant excludes `transparent`) */}
-      {predicates.backgroundColor && (
+      {(predicates.backgroundColor || predicates.textHighlight) && (
         <div className="compact-action-item">
           {renderAction(
             appState.activeTool.type === "bucketfill"
@@ -792,7 +792,7 @@ export const MobileShapeActions = ({
           </div>
         )}
         {/* Background Color (the bucket fill variant excludes `transparent`) */}
-        {predicates.backgroundColor && (
+        {(predicates.backgroundColor || predicates.textHighlight) && (
           <div className="compact-action-item">
             {renderAction(
               appState.activeTool.type === "bucketfill"

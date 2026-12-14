@@ -10,6 +10,8 @@ import {
 } from "@excalidraw/element";
 
 import {
+  DEFAULT_ELEMENT_BACKGROUND_PICKS,
+  DEFAULT_ELEMENT_STROKE_PICKS,
   CODES,
   colorToHex,
   CURSOR_TYPE,
@@ -88,6 +90,41 @@ describe("textWysiwyg", () => {
     beforeEach(async () => {
       await render(<Excalidraw handleKeyboardGlobally={true} />);
       API.setElements([]);
+    });
+
+    it("colors and highlights the selected word and keeps it through edits", async () => {
+      const text = API.createElement({
+        type: "text",
+        text: "Bid request timeout 120ms",
+      });
+      API.setElements([text]);
+      API.setSelectedElements([text]);
+      Keyboard.keyPress(KEYS.ENTER);
+      const editor = await getTextEditor();
+      const red = DEFAULT_ELEMENT_STROKE_PICKS[1];
+      const yellow = DEFAULT_ELEMENT_BACKGROUND_PICKS[4];
+      editor.setSelectionRange(20, 25);
+      fireEvent.select(editor);
+      UI.clickOnTestId(`color-top-pick-${red}`);
+      UI.clickOnTestId(`color-top-pick-${yellow}`);
+      expect(h.elements[0]).toMatchObject({
+        strokeColor: text.strokeColor,
+        textStyles: [
+          { start: 20, end: 25, kind: "color", value: red },
+          { start: 20, end: 25, kind: "highlight", value: yellow },
+        ],
+      });
+      expect(editor.previousElementSibling?.lastElementChild?.textContent).toBe(
+        "120ms",
+      );
+      updateTextEditor(editor, "New Bid request timeout 120ms");
+      Keyboard.exitTextEditor(editor);
+      expect(h.elements[0]).toMatchObject({
+        textStyles: [
+          { start: 24, end: 29 },
+          { start: 24, end: 29 },
+        ],
+      });
     });
 
     it("should prefer editing selected text element (non-bindable container present)", async () => {

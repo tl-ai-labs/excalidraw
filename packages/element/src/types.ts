@@ -250,6 +250,17 @@ export type NonDeleted<TElement extends ExcalidrawElement> = TElement & {
 
 export type NonDeletedExcalidrawElement = NonDeleted<ExcalidrawElement>;
 
+/** Half-open UTF-16 offsets in originalText, matching textarea selections.
+ * Ink and highlight are independent layers. A null value clears a layer
+ * while retaining its revision for reconciliation. */
+export type TextStyleRange = Readonly<{
+  start: number;
+  end: number;
+  kind: "color" | "highlight";
+  value: string | null;
+  version: number;
+}>;
+
 export type ExcalidrawTextElement = _ExcalidrawElementBase &
   Readonly<{
     type: "text";
@@ -269,6 +280,7 @@ export type ExcalidrawTextElement = _ExcalidrawElementBase &
     verticalAlign: VerticalAlign;
     containerId: ExcalidrawTextContainer["id"] | null;
     originalText: string;
+    textStyles?: readonly TextStyleRange[];
     /**
      * If `true` the width will fit the text. If `false`, the text will
      * wrap to fit the width.

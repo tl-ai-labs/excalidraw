@@ -19,6 +19,8 @@ import type { Radians } from "@excalidraw/math";
 
 import type { MarkOptional, Merge } from "@excalidraw/common/utility-types";
 
+import { normalizeTextStyles } from "./textStyles";
+
 import {
   getElementAbsoluteCoords,
   getResizedElementAbsoluteCoords,
@@ -338,6 +340,7 @@ export const newTextElement = (
   opts: {
     text: string;
     originalText?: string;
+    textStyles?: ExcalidrawTextElement["textStyles"];
     fontSize?: number;
     fontFamily?: FontFamilyValues;
     textAlign?: TextAlign;
@@ -381,6 +384,12 @@ export const newTextElement = (
     height: metrics.height,
     containerId: opts.containerId || null,
     originalText: opts.originalText ?? text,
+    ...(opts.textStyles && {
+      textStyles: normalizeTextStyles(
+        opts.textStyles,
+        (opts.originalText ?? text).length,
+      ),
+    }),
     autoResize: opts.autoResize ?? true,
     lineHeight,
     labelPosition: opts.labelPosition ?? null,
