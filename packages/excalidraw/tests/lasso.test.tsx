@@ -32,13 +32,19 @@ import { getSelectedElements } from "../scene";
 
 import { getLassoSelectedElementIds } from "../lasso/utils";
 
-import { act, render } from "./test-utils";
+import { API } from "./helpers/api";
+import { act, render, assertSelectedElements } from "./test-utils";
 
 const { h } = window;
 
 beforeEach(async () => {
   localStorage.clear();
-  await render(<Excalidraw handleKeyboardGlobally={true} />);
+  await render(
+    <Excalidraw
+      handleKeyboardGlobally={true}
+      initialData={{ appState: { boxSelectionMode: "overlap" } }}
+    />,
+  );
   h.state.width = 1000;
   h.state.height = 1000;
 });
@@ -64,6 +70,7 @@ const updatePath = (startPoint: GlobalPoint, points: LocalPoint[]) => {
     }
 
     const result = getLassoSelectedElementIds({
+      boxSelectionMode: h.state.boxSelectionMode,
       lassoPath:
         h.app.lassoTrail
           .getCurrentTrail()
@@ -83,6 +90,113 @@ const updatePath = (startPoint: GlobalPoint, points: LocalPoint[]) => {
     h.app.lassoTrail.endPath();
   });
 };
+
+describe.each(["contain", "overlap"] as const)("lasso in %s mode", (mode) => {
+  beforeEach(() => {
+    API.setAppState({ boxSelectionMode: mode });
+  });
+
+  it.each(["rectangle", "ellipse", "diamond", "line", "freedraw"] as const)(
+    "distinguishes a clipped %s from a fully enclosed one",
+    (type) => {
+      const element = API.createElement({
+        type,
+        x: 50,
+        y: 50,
+        width: 100,
+        height: 100,
+        angle: Math.PI / 6,
+        points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(100, 100)],
+      });
+      API.setElements([element]);
+      const selectTo = (x: number) =>
+        updatePath(pointFrom(0, 0), [
+          pointFrom(x, 0),
+          pointFrom(x, 200),
+          pointFrom(0, 200),
+        ]);
+      selectTo(100);
+      assertSelectedElements(mode === "overlap" ? [element.id] : []);
+      selectTo(200);
+      assertSelectedElements([element.id]);
+    },
+  );
+
+  it("handles a lasso touching only the middle of an edge", () => {
+    const rect = API.createElement({
+      type: "rectangle",
+      x: 100,
+      y: 0,
+      width: 100,
+      height: 200,
+    });
+    API.setElements([rect]);
+    updatePath(pointFrom(0, 50), [
+      pointFrom(100, 0),
+      pointFrom(100, 100),
+      pointFrom(0, 100),
+    ]);
+    assertSelectedElements(mode === "overlap" ? [rect.id] : []);
+  });
+
+  it("handles a lasso tangent to an ellipse between sampled points", () => {
+    const ellipse = API.createElement({
+      type: "ellipse",
+      x: 50,
+      y: 100,
+      width: 100,
+      height: 100,
+    });
+    API.setElements([ellipse]);
+    updatePath(pointFrom(0, 0), [
+      pointFrom(200, 0),
+      pointFrom(200, 100),
+      pointFrom(0, 100),
+    ]);
+    assertSelectedElements(mode === "overlap" ? [ellipse.id] : []);
+  });
+
+  it.each(["line", "freedraw"] as const)(
+    "checks a crossing %s with both endpoints outside",
+    (type) => {
+      const stroke = API.createElement({
+        type,
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 200,
+        points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(200, 200)],
+      });
+      API.setElements([stroke]);
+      updatePath(pointFrom(75, 75), [
+        pointFrom(50, 0),
+        pointFrom(50, 50),
+        pointFrom(0, 50),
+      ]);
+      assertSelectedElements(mode === "overlap" ? [stroke.id] : []);
+    },
+  );
+
+  it("checks edges when a concave lasso encloses every corner", () => {
+    const rect = API.createElement({
+      type: "rectangle",
+      x: 50,
+      y: 50,
+      width: 100,
+      height: 100,
+    });
+    API.setElements([rect]);
+    updatePath(pointFrom(0, 0), [
+      pointFrom(80, 0),
+      pointFrom(100, 100),
+      pointFrom(120, 0),
+      pointFrom(200, 0),
+      pointFrom(200, 200),
+      pointFrom(0, 200),
+    ]);
+    assertSelectedElements(mode === "overlap" ? [rect.id] : []);
+  });
+});
 
 describe("Basic lasso selection tests", () => {
   beforeEach(() => {
