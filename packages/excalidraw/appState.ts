@@ -1,3 +1,4 @@
+import { newPage } from "@excalidraw/element/pages";
 import {
   COLOR_PALETTE,
   ARROW_TYPE,
@@ -32,6 +33,9 @@ export const getDefaultAppState = (): Omit<
   "offsetTop" | "offsetLeft" | "width" | "height"
 > => {
   return {
+    pages: [newPage("page-1", "Page 1", 0)],
+    activePageId: "page-1",
+    deletedPageIds: [],
     showWelcomeScreen: false,
     theme: THEME.LIGHT,
     collaborators: new Map(),
@@ -255,6 +259,9 @@ const APP_STATE_STORAGE_CONF = (<
   previousSelectedElementIds: { browser: true, export: false, server: false },
   resizingElement: { browser: false, export: false, server: false },
   scrolledOutside: { browser: true, export: false, server: false },
+  pages: { browser: true, export: true, server: true },
+  activePageId: { browser: true, export: true, server: true },
+  deletedPageIds: { browser: true, export: false, server: false },
   scrollX: { browser: true, export: false, server: false },
   scrollY: { browser: true, export: false, server: false },
   scrollConstraints: { browser: false, export: false, server: false },

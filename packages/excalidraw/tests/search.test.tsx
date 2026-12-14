@@ -1,4 +1,5 @@
 import React from "react";
+import { fireEvent, screen } from "@testing-library/react";
 
 import {
   CANVAS_SEARCH_TAB,
@@ -36,6 +37,16 @@ describe("search", () => {
     API.setAppState({
       openSidebar: null,
     });
+  });
+
+  it("opens a matching result on a different page", async () => {
+    API.setElements([API.createElement({ type: "text", text: "pipeline" })]);
+    fireEvent.click(screen.getByRole("button", { name: "New page" }));
+    Keyboard.withModifierKeys({ ctrl: true }, () => Keyboard.keyPress(KEYS.F));
+    updateTextEditor(await querySearchInput(), "pipeline");
+    fireEvent.click(await screen.findByText("pipeline"));
+    await waitFor(() => expect(h.state.activePageId).toBe("page-1"));
+    expect(h.app.scene.getNonDeletedElements()).toHaveLength(1);
   });
 
   it("should toggle search on cmd+f", async () => {

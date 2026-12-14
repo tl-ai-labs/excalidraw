@@ -84,6 +84,8 @@ import { getNormalizedDimensions } from "@excalidraw/element";
 
 import { isInvisiblySmallElement } from "@excalidraw/element";
 
+import { newPage } from "@excalidraw/element/pages";
+
 import type { LocalPoint, Radians } from "@excalidraw/math";
 
 import type {
@@ -106,6 +108,8 @@ import type {
 } from "@excalidraw/element/types";
 
 import type { MarkOptional, Mutable } from "@excalidraw/common/utility-types";
+
+import type { DrawingPage } from "@excalidraw/element/pages";
 
 import { getDefaultAppState } from "../appState";
 
@@ -1265,6 +1269,76 @@ const restoreFontTopPicks = (
   return fontFamilies.size ? [...fontFamilies] : null;
 };
 
+export const restorePageState = (
+  appState: Partial<
+    Pick<AppState, "activePageId" | "pages" | "deletedPageIds">
+  > = {},
+  collaborative = false,
+) => {
+  const ids = new Set<string>();
+  const pages: DrawingPage[] = Array.isArray(appState.pages)
+    ? appState.pages.flatMap((page, index) => {
+        if (
+          !page ||
+          typeof page.id !== "string" ||
+          !page.id ||
+          ids.has(page.id) ||
+          typeof page.name !== "string"
+        ) {
+          return [];
+        }
+        ids.add(page.id);
+        const viewport = collaborative ? undefined : page.viewport;
+        return [
+          {
+            id: page.id,
+            name: page.name,
+            position: isFiniteNumber(page.position) ? page.position : index,
+            version: isFiniteNumber(page.version) ? page.version : 1,
+            nonce: typeof page.nonce === "string" ? page.nonce : page.id,
+            viewport:
+              viewport &&
+              isFiniteNumber(viewport.scrollX) &&
+              isFiniteNumber(viewport.scrollY) &&
+              isFiniteNumber(viewport.zoom)
+                ? {
+                    scrollX: viewport.scrollX,
+                    scrollY: viewport.scrollY,
+                    zoom: getNormalizedZoom(viewport.zoom),
+                  }
+                : undefined,
+            elements: Array.isArray(page.elements)
+              ? restoreElements(
+                  page.elements,
+                  null,
+                  collaborative
+                    ? undefined
+                    : {
+                        repairBindings: true,
+                        deleteInvisibleElements: true,
+                      },
+                )
+              : [],
+          },
+        ];
+      })
+    : [];
+  if (!pages.length) {
+    pages.push(newPage("page-1", "Page 1", 0));
+  }
+  const deletedPageIds = Array.isArray(appState.deletedPageIds)
+    ? appState.deletedPageIds.filter(
+        (id) => typeof id === "string" && !ids.has(id),
+      )
+    : [];
+  const active =
+    pages.find((page) => page.id === appState?.activePageId) ?? pages[0];
+  const viewport = active.viewport;
+  active.elements = [];
+  active.viewport = undefined;
+  return { activePageId: active.id, deletedPageIds, pages, viewport };
+};
+
 export const restoreAppState = (
   appState: ImportedDataState["appState"],
   localAppState: Partial<AppState> | null | undefined,
@@ -1303,6 +1377,18 @@ export const restoreAppState = (
         : localValue !== undefined
         ? localValue
         : defaultValue;
+  }
+
+  // Never inherit pages from the previously open document.
+  const { viewport, ...pageState } = restorePageState(appState);
+  Object.assign(nextAppState, pageState);
+  if (viewport) {
+    nextAppState.scrollX = viewport.scrollX;
+    nextAppState.scrollY = viewport.scrollY;
+    appState = {
+      ...appState,
+      zoom: { value: getNormalizedZoom(viewport.zoom) },
+    };
   }
 
   const boxSelectionMode =

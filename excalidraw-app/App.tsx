@@ -1,3 +1,4 @@
+import { getDocumentElements } from "@excalidraw/element/pages";
 import {
   Excalidraw,
   LiveCollaborationTrigger,
@@ -252,7 +253,7 @@ const initializeScene = async (opts: {
   if (isExternalScene) {
     if (
       // don't prompt if scene is empty
-      !scene.elements.length ||
+      !getDocumentElements(scene.elements, scene.appState.pages).length ||
       // don't prompt for collab scenes because we don't override local storage
       roomLinkData ||
       // otherwise, prompt whether user wants to override current scene
@@ -280,7 +281,7 @@ const initializeScene = async (opts: {
           ),
         };
       }
-      scene.scrollToContent = true;
+      scene.scrollToContent = scene.appState.pages.length === 1;
       if (!roomLinkData) {
         window.history.replaceState({}, APP_NAME, window.location.origin);
       }
@@ -309,7 +310,7 @@ const initializeScene = async (opts: {
       const request = await fetch(window.decodeURIComponent(url));
       const data = await loadFromBlob(await request.blob(), null, null);
       if (
-        !scene.elements.length ||
+        !getDocumentElements(scene.elements, scene.appState.pages).length ||
         (await openConfirmModal(shareableLinkConfirmDialog))
       ) {
         return { scene: data, isExternalScene };
@@ -485,7 +486,10 @@ const ExcalidrawWrapper = () => {
         if (data.scene.elements) {
           collabAPI
             .fetchImageFilesFromFirebase({
-              elements: data.scene.elements,
+              elements: getDocumentElements(
+                data.scene.elements,
+                data.scene.appState?.pages,
+              ),
               forceFetchFiles: true,
             })
             .then(({ loadedFiles, erroredFiles }) => {
@@ -499,7 +503,10 @@ const ExcalidrawWrapper = () => {
         }
       } else {
         const fileIds =
-          data.scene.elements?.reduce((acc, element) => {
+          getDocumentElements(
+            data.scene.elements ?? [],
+            data.scene.appState?.pages,
+          ).reduce((acc, element) => {
             if (isInitializedImageElement(element)) {
               return acc.concat(element.fileId);
             }
@@ -622,7 +629,10 @@ const ExcalidrawWrapper = () => {
         }
 
         if (isBrowserStorageStateNewer(STORAGE_KEYS.VERSION_FILES)) {
-          const elements = excalidrawAPI.getSceneElementsIncludingDeleted();
+          const elements = getDocumentElements(
+            excalidrawAPI.getSceneElementsIncludingDeleted(),
+            excalidrawAPI.getAppState().pages,
+          );
           const currFiles = excalidrawAPI.getFiles();
           const fileIds =
             elements?.reduce((acc, element) => {
@@ -773,7 +783,11 @@ const ExcalidrawWrapper = () => {
     appState: Partial<AppState>,
     files: BinaryFiles,
   ) => {
-    if (exportedElements.length === 0) {
+    if (
+      !getDocumentElements(exportedElements, appState.pages).some(
+        (el) => !el.isDeleted,
+      )
+    ) {
       throw new Error(t("alerts.cannotExportEmptyCanvas"));
     }
     try {

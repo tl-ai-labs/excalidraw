@@ -77,6 +77,7 @@ export type { App };
 export type SocketId = string & { _brand: "SocketId" };
 
 export type Collaborator = Readonly<{
+  pageId?: string;
   pointer?: CollaboratorPointer;
   button?: "up" | "down";
   selectedElementIds?: AppState["selectedElementIds"];
@@ -242,6 +243,7 @@ export type InteractiveCanvasAppState = Readonly<
     isRotating: AppState["isRotating"];
     elementsToHighlight: AppState["elementsToHighlight"];
     // Collaborators
+    activePageId: string;
     collaborators: AppState["collaborators"];
     // SnapLines
     snapLines: AppState["snapLines"];
@@ -328,6 +330,9 @@ export type ScrollConstraints = {
 };
 
 export interface AppState {
+  activePageId: string;
+  pages: readonly import("@excalidraw/element/pages").DrawingPage[];
+  deletedPageIds: readonly string[];
   contextMenu: {
     items: ContextMenuItems;
     top: number;
@@ -1203,6 +1208,7 @@ export type AppProps = Merge<
 /** A subset of App class properties that we need to use elsewhere
  * in the app, eg Manager. Factored out into a separate type to keep DRY. */
 export type AppClassProperties = {
+  switchPage: App["switchPage"];
   props: AppProps;
   state: AppState;
   readonly ownerDocument: Document;
